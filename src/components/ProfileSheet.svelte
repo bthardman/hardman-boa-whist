@@ -3,7 +3,7 @@
   // sit out, or hand the device to someone else.
   import { createEventDispatcher, tick } from 'svelte';
   import { gameState } from '../store';
-  import { MAX_GUEST_NAME_LENGTH, cleanGuestName, isFamilyFace, profileKey } from '../../shared/players';
+  import { MAX_GUEST_NAME_LENGTH, cleanGuestName, profileKey } from '../../shared/players';
   import type { ProfileChange } from '../../shared/profiles';
   import { familyFaces, getPlayerName } from '../avatarData';
   import { guestAvatarUrl, pictureForKey } from '../avatarUtils';
@@ -27,7 +27,7 @@
     confirmingDelete = false;
     view = to;
   }
-  /** Changing or making profiles needs the family passcode, once per device. */
+  /** Making a profile, or changing one you made, needs the family passcode, once per device. */
   function goWithPasscode(to: View) {
     next = to;
     go($passcode ? to : 'passcode');
@@ -38,13 +38,11 @@
   type Tile = { who: Me; key: string; name: string };
   $: tiles = [
     ...familyFaces.map((face): Tile => ({
-      who: { kind: 'family', avatar: face, picture: $profiles.find((p) => p.id === face)?.picture ?? undefined },
+      who: { kind: 'family', avatar: face },
       key: face,
       name: getPlayerName(face)
     })),
-    ...$profiles
-      .filter((p) => !isFamilyFace(p.id))
-      .map((p): Tile => ({ who: { kind: 'profile', id: p.id, name: p.name, picture: p.picture ?? undefined }, key: profileKey(p.id), name: p.name }))
+    ...$profiles.map((p): Tile => ({ who: { kind: 'profile', id: p.id, name: p.name, picture: p.picture ?? undefined }, key: profileKey(p.id), name: p.name }))
   ];
   function choose({ who, name }: Tile) {
     if (isElsewhere(who, $gameState)) {
@@ -69,7 +67,7 @@
     busy = false;
     if (problem) return;
     // They may have made a profile on another device already: show those first.
-    if (next === 'new' && $profiles.filter((p) => !isFamilyFace(p.id)).length > 0 && !known) go('who');
+    if (next === 'new' && $profiles.length > 0 && !known) go('who');
     else go(next);
   }
 
@@ -94,10 +92,7 @@
     problem = null;
     const result = await saveProfile(change);
     busy = false;
-    if (typeof result !== 'string') {
-      const picture = result.picture ?? undefined;
-      return isFamilyFace(result.id) ? { kind: 'family', avatar: result.id, picture } : { kind: 'profile', id: result.id, name: result.name, picture };
-    }
+    if (typeof result !== 'string') return { kind: 'profile', id: result.id, name: result.name, picture: result.picture ?? undefined };
     if (result === 'wrong-passcode') {
       next = view === 'photo' ? backTo : view;
       view = 'passcode';
@@ -110,10 +105,9 @@
     const who = await save({ name: cleanName, picture: photo ?? undefined });
     if (who) become(who);
   }
-  const myId = (who: Me) => (who.kind === 'family' ? who.avatar : who.kind === 'profile' ? who.id : undefined);
   async function change(what: ProfileChange) {
-    if (!$me) return;
-    const who = await save({ ...what, id: myId($me) });
+    if ($me?.kind !== 'profile') return; // the built-in family faces are fixed
+    const who = await save({ ...what, id: $me.id });
     if (!who) return;
     me.set(who);
     go('me');
@@ -230,12 +224,12 @@
       {#if problem}<p class="problem" role="alert">{PROBLEM_TEXT[problem]}</p>{/if}
       {#if $me.kind === 'guest'}
         <p class="intro centre">You're visiting, so this device won't remember you.</p>
-      {:else if $passcode}
+      {:else if $me.kind === 'profile' && $passcode}
         <div class="choices">
           <label class="btn btn-ghost only-touch"><Icon name="camera" size={20} /> Take a photo<input class="visually-hidden" type="file" accept="image/*" capture="user" disabled={busy} on:change={pick} /></label>
           <label class="btn btn-ghost"><Icon name="image" size={20} /> Choose a photo<input class="visually-hidden" type="file" accept="image/*" disabled={busy} on:change={pick} /></label>
         </div>
-      {:else}
+      {:else if $me.kind === 'profile'}
         <div class="choices"><button class="btn btn-ghost" type="button" on:click={() => goWithPasscode('me')}><Icon name="camera" size={20} /> Change photo</button></div>
       {/if}
       <div class="choices">
@@ -246,18 +240,16 @@
         {/if}
         <button class="btn btn-ghost" type="button" on:click={() => go('who')}><Icon name="swap" size={20} /> Not {nameOfMe($me)}?</button>
       </div>
-      {#if $me.kind !== 'guest'}
+      {#if $me.kind === 'profile'}
         <p class="small-print">
           {#if $me.picture}
             <button type="button" class="link" disabled={busy} on:click={() => change({ picture: null })}>Remove my photo</button>
           {/if}
-          {#if $me.kind === 'profile'}
-            {#if confirmingDelete}
-              Delete {$me.name}'s profile for everyone? <button type="button" class="link danger" disabled={busy} on:click={remove}>Yes, delete</button>
-              <button type="button" class="link" on:click={() => (confirmingDelete = false)}>Keep it</button>
-            {:else}
-              <button type="button" class="link" on:click={() => (confirmingDelete = true)}>Delete my profile</button>
-            {/if}
+          {#if confirmingDelete}
+            Delete {$me.name}'s profile for everyone? <button type="button" class="link danger" disabled={busy} on:click={remove}>Yes, delete</button>
+            <button type="button" class="link" on:click={() => (confirmingDelete = false)}>Keep it</button>
+          {:else}
+            <button type="button" class="link" on:click={() => (confirmingDelete = true)}>Delete my profile</button>
           {/if}
         </p>
       {/if}

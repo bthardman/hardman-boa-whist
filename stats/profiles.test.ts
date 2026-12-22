@@ -58,11 +58,16 @@ describe.skipIf(!sqlite)('profiles', () => {
     expect((await api.picture(again.picture!)).status).toBe(404);
   });
 
-  it('lets built-in family faces have their own photo, but keeps their name', async () => {
+  it('never changes or removes the built-in family faces, even with the passcode', async () => {
     const api = setUp();
-    const brad = (await (await api.put({ id: 'brad', name: 'Nope', picture: PNG })).json()) as Profile;
-    expect(brad).toMatchObject({ id: 'brad', name: 'Brad' });
-    expect((await (await api.put({ id: 'brad', picture: null })).json()) as Profile).toMatchObject({ picture: null });
+    for (const change of [{ picture: PNG }, { picture: null }, { name: 'Nope' }]) {
+      expect((await api.put({ id: 'brad', ...change })).status).toBe(403);
+    }
+    expect((await api.remove('brad')).status).toBe(403);
+    // One saved before they were fixed is ignored.
+    await api.list();
+    await api.env.DB.prepare(`INSERT INTO profiles (id, name, picture, updated_at) VALUES (?, ?, ?, ?)`).bind('brad', 'Brad', randomUUID(), 1).run();
+    expect(await (await api.list()).json()).toEqual([]);
   });
 
   it('refuses bad names, copies, strangers and things that are not pictures', async () => {

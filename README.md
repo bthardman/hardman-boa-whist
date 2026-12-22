@@ -86,15 +86,20 @@ When the game ends you can start a rematch with the same players, or tap **See e
 
 ## Profiles
 
+The original eight are built in: nobody can change their names or photos, or delete them, and they never need a passcode. Anyone else can make a profile with **I'm not here** on the "Who's this?" screen.
+
 Tap your name at the top of the lobby to:
 
-- **take or choose a photo.** Drag and zoom until your face fills the outline, and it's cut out to go on your character. It then shows everywhere: the table, the scores, the stats and the scoresheet.
-- **change your name** (profiles you've made; the original eight keep theirs).
 - **sit out**, so you're not dealt in. Press **Join the table** to come back.
 - **switch person**, if someone else is using the device.
+
+If you made your own profile, you can also:
+
+- **take or choose a photo.** Drag and zoom until your face fills the outline, and it's cut out to go on your character. It then shows everywhere: the table, the scores, the stats and the scoresheet.
+- **change your name.**
 - **delete your profile.** Games you played stay in the stats under your name.
 
-Making a profile or changing a photo needs the **family passcode**, once on each device. On a new phone or tablet, enter it and pick yourself: your profile is there already. Everyone with a profile gets their own stats, head-to-heads and badges; anyone from the original eight keeps all theirs.
+Making or changing a profile needs the **family passcode**, once on each device. On a new phone or tablet, enter it and pick yourself: your profile is there already. Everyone with a profile gets their own stats, head-to-heads and badges.
 
 Photos are cut out and shrunk on your device, and only the small cut-out is stored. The list of profiles can't be seen without the passcode. The photos themselves have long random addresses that only people at the table are given.
 

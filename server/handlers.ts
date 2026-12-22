@@ -133,7 +133,7 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
   }
 
   // --- Sitting down as one of the built-in family faces, or giving up your seat ---
-  on<RoomPayload & { avatarChoice: unknown; picture: unknown }>('select_avatar', ({ roomId, avatarChoice, picture }) => {
+  on<RoomPayload & { avatarChoice: unknown }>('select_avatar', ({ roomId, avatarChoice }) => {
     const seat = currentSeat(roomId);
     if (!seat) {
       socket.emit('avatar_selection_error', { message: 'You are not in this room. Refresh the page to rejoin.' });
@@ -157,13 +157,10 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
       return;
     }
     if (!hasRoomFor(room, player)) return;
-    const ownPicture = isRandomId(picture) ? picture : undefined;
-    if (player.selectedAvatar === choice && player.picture === ownPicture) return;
-    const newHere = player.selectedAvatar !== choice;
+    if (player.selectedAvatar === choice) return;
     clearSeat(player);
     player.selectedAvatar = choice;
-    player.picture = ownPicture;
-    if (newHere) cancelStartCountdown(ctx, room, `Start cancelled: ${nameOf(player)} joined the table.`);
+    cancelStartCountdown(ctx, room, `Start cancelled: ${nameOf(player)} joined the table.`);
     broadcastState(ctx, room);
   });
 

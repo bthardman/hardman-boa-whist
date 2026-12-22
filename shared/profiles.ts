@@ -1,6 +1,6 @@
 // People's profiles: their name and photo, kept with the stats so every device can show them.
 
-/** `id` is a built-in family face (e.g. 'brad', whose name is fixed) or a random id for someone new. */
+/** Someone who isn't one of the built-in family faces (those are fixed, and aren't stored). `id` is random. */
 export type Profile = { id: string; name: string; picture: string | null };
 
 /** What the app sends to save one. No `id`: make a new one. `picture`: a data URL, null to remove it, or leave it out to keep it. */

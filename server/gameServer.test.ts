@@ -444,14 +444,13 @@ describe('game server', () => {
     other.emit('hop', { roomId: FAMILY_ROOM_ID });
     expect((await hop).playerId).toBe(other.id);
 
-    // Swapping to a built-in face, with a photo of their own, leaves the profile behind.
+    // Swapping to a built-in face leaves the profile behind, and that face can't be given another photo.
     other.emit('select_avatar', { roomId: FAMILY_ROOM_ID, avatarChoice: 'carol', picture });
     const carol = (await sam.until((s) => s.players.some((p) => p.selectedAvatar === 'carol'))).players.find((p) => p.playerId === other.id);
-    expect(carol).toMatchObject({ picture });
+    expect(carol?.picture).toBeUndefined();
     expect(carol?.profile).toBeUndefined();
     other.emit('select_avatar', { roomId: FAMILY_ROOM_ID, avatarChoice: 'undefined' });
-    const gone = (await sam.until((s) => !s.players.some((p) => p.selectedAvatar === 'carol'))).players.find((p) => p.playerId === other.id);
-    expect(gone?.picture).toBeUndefined();
+    await sam.until((s) => !s.players.some((p) => p.selectedAvatar === 'carol'));
   });
 
   it('keeps computer players off the online table', async () => {

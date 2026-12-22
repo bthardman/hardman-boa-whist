@@ -1,11 +1,12 @@
 // /api/profiles — the family's profiles: GET lists them, PUT makes or changes one, DELETE ?id= removes
 // one (Cloudflare Pages Function). All need the family passcode, so strangers can't look through
-// people's photos or add their own.
+// people's photos or add their own. The built-in family faces can't be changed or removed by anyone.
 import { isFamilyFace, isRandomId } from '../../shared/players.ts';
 import { PASSCODE_HEADER, type ProfileChange } from '../../shared/profiles.ts';
 import { json, sameSecret, type StatsContext } from '../../stats/http.ts';
 import { countWrongPasscode, deleteProfile, listProfiles, saveProfile, tooManyWrongPasscodes } from '../../stats/profiles.ts';
 
+const STATUS: Record<string, number> = { 'name-taken': 409, unknown: 404, 'built-in': 403 };
 const tidy = (passcode: string) => passcode.trim().toLowerCase();
 
 async function refuse({ request, env }: StatsContext): Promise<Response | null> {
@@ -38,14 +39,15 @@ export async function onRequestPut(context: StatsContext): Promise<Response> {
   if (!body || typeof body !== 'object') return json({ error: 'Bad profile' }, 400);
   const result = await saveProfile(context.env.DB!, body as ProfileChange, () => crypto.randomUUID());
   if ('profile' in result) return json(result.profile);
-  return json({ error: result.error }, result.error === 'name-taken' ? 409 : result.error === 'unknown' ? 404 : 400);
+  return json({ error: result.error }, STATUS[result.error] ?? 400);
 }
 
 export async function onRequestDelete(context: StatsContext): Promise<Response> {
   const refusal = await refuse(context);
   if (refusal) return refusal;
   const id = new URL(context.request.url).searchParams.get('id');
-  if (!isRandomId(id) && !isFamilyFace(id)) return json({ error: 'Bad id' }, 400);
+  if (isFamilyFace(id)) return json({ error: 'built-in' }, 403);
+  if (!isRandomId(id)) return json({ error: 'Bad id' }, 400);
   await deleteProfile(context.env.DB!, id);
   return json({ ok: true });
 }

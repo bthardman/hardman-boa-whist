@@ -154,7 +154,7 @@
   let guestName = '';
   $: guests = sheet.players.filter((p) => !isFamilyFace(p.key));
   /** People who've made their own profile and aren't seated yet: one tap adds them. */
-  $: waiting = $profiles.filter((p) => !isFamilyFace(p.id) && !seatOf.has(profileKey(p.id)));
+  $: waiting = $profiles.filter((p) => !seatOf.has(profileKey(p.id)));
   $: seatOf = new Map(sheet.players.map((p, i) => [p.key, i]));
 
   function addPlayer(key: string, name: string): boolean {

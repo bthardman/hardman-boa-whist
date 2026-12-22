@@ -6,7 +6,7 @@ import { socket } from '../socket';
 import { profiles, profilesFresh } from './profiles';
 
 export type Me =
-  | { kind: 'family'; avatar: AvatarChoice; picture?: string }
+  | { kind: 'family'; avatar: AvatarChoice }
   | { kind: 'profile'; id: string; name: string; picture?: string }
   | { kind: 'guest'; name: string };
 
@@ -21,7 +21,7 @@ function load(): Me | null {
     const guest = sessionStorage.getItem(GUEST_KEY);
     if (guest) return { kind: 'guest', name: guest };
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Me | null;
-    if (saved?.kind === 'family' && isFamilyFace(saved.avatar)) return saved;
+    if (saved?.kind === 'family' && isFamilyFace(saved.avatar)) return { kind: 'family', avatar: saved.avatar };
     if (saved?.kind === 'profile' && saved.id && saved.name) return saved;
   } catch {
     /* nothing saved, or storage blocked */
@@ -52,7 +52,7 @@ export function asMe(player: Player): Me | null {
   if (player.isBot) return null;
   if (player.guestName) return { kind: 'guest', name: player.guestName };
   if (player.profile) return { kind: 'profile', ...player.profile, picture: player.picture };
-  return isFamilyFace(player.selectedAvatar) ? { kind: 'family', avatar: player.selectedAvatar, picture: player.picture } : null;
+  return isFamilyFace(player.selectedAvatar) ? { kind: 'family', avatar: player.selectedAvatar } : null;
 }
 
 /** The same person, whatever their name and photo are now. */
@@ -71,7 +71,7 @@ export function isElsewhere(who: Me, state: GameState | undefined): boolean {
 }
 
 export function sitDown(roomId: string, who: Me): void {
-  if (who.kind === 'family') socket.emit('select_avatar', { roomId, avatarChoice: who.avatar, picture: who.picture });
+  if (who.kind === 'family') socket.emit('select_avatar', { roomId, avatarChoice: who.avatar });
   else if (who.kind === 'profile') socket.emit('join_as_profile', { roomId, id: who.id, name: who.name, picture: who.picture });
   else socket.emit('join_as_guest', { roomId, name: who.name });
 }
@@ -82,9 +82,9 @@ export function standUp(roomId: string): void {
 // Changed on another device? Use the new name and photo here too.
 profiles.subscribe((list) => {
   const who = get(me);
-  if (!who || who.kind === 'guest' || !get(profilesFresh)) return;
-  const profile = list.find((p) => p.id === (who.kind === 'family' ? who.avatar : who.id));
-  if (who.kind === 'profile' && !profile) return me.set(null); // deleted
-  const now: Me = who.kind === 'family' ? { ...who, picture: profile?.picture ?? undefined } : { ...who, name: profile!.name, picture: profile!.picture ?? undefined };
+  if (who?.kind !== 'profile' || !get(profilesFresh)) return;
+  const profile = list.find((p) => p.id === who.id);
+  if (!profile) return me.set(null); // deleted
+  const now: Me = { ...who, name: profile.name, picture: profile.picture ?? undefined };
   if (!looksSame(who, now)) me.set(now);
 });

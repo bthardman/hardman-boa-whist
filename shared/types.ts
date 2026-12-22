@@ -45,7 +45,7 @@ export type Player = {
   guestName?: string;
   /** Someone with a profile they made themselves (instead of one of the built-in family faces). */
   profile?: { id: string; name: string };
-  /** Their own photo, if they've added one: an id for /api/pictures/<id>. */
+  /** The photo on the profile they made, if they added one: an id for /api/pictures/<id>. */
   picture?: string;
 };
 

@@ -1,5 +1,5 @@
 // Profile storage in Cloudflare D1, next to the stats: names, photos and wrong-passcode counting.
-import { cleanGuestName, familyName, isFamilyFace, isRandomId } from '../shared/players.ts';
+import { cleanGuestName, isFamilyFace, isRandomId } from '../shared/players.ts';
 import { MAX_PICTURE_BYTES, type Profile, type ProfileChange } from '../shared/profiles.ts';
 import type { D1Like } from './db.ts';
 
@@ -21,7 +21,8 @@ const MAX_PROFILES = 60;
 export async function listProfiles(db: D1Like): Promise<Profile[]> {
   await ensureSchema(db);
   const rows = await db.prepare(`SELECT id, name, picture FROM profiles ORDER BY name COLLATE NOCASE`).all<Profile>();
-  return rows.results.map(({ id, name, picture }) => ({ id, name, picture: picture ?? null }));
+  // The built-in faces could briefly be given a photo of their own; any that were are ignored.
+  return rows.results.filter((p) => !isFamilyFace(p.id)).map(({ id, name, picture }) => ({ id, name, picture: picture ?? null }));
 }
 
 const SIGNATURES: Record<string, (bytes: string) => boolean> = {
@@ -41,17 +42,17 @@ function parsePicture(dataUrl: string): { type: string; data: string } | null {
   }
 }
 
-export type SaveResult = { profile: Profile } | { error: 'bad-name' | 'bad-picture' | 'name-taken' | 'unknown' | 'full' };
+export type SaveResult = { profile: Profile } | { error: 'bad-name' | 'bad-picture' | 'name-taken' | 'unknown' | 'built-in' | 'full' };
 
-/** Makes or changes a profile. A new photo gets a new id, so devices never show a stale copy. */
+/** Makes a profile, or changes one someone made. The built-in family faces are fixed. A new photo gets a new id, so devices never show a stale copy. */
 export async function saveProfile(db: D1Like, change: ProfileChange, newId: () => string): Promise<SaveResult> {
+  if (isFamilyFace(change.id)) return { error: 'built-in' };
   const everyone = await listProfiles(db);
   const old = everyone.find((p) => p.id === change.id);
-  const builtIn = isFamilyFace(change.id);
-  if (change.id !== undefined && !old && !builtIn) return { error: 'unknown' };
+  if (change.id !== undefined && !old) return { error: 'unknown' };
   if (!old && everyone.length >= MAX_PROFILES) return { error: 'full' };
 
-  const name = builtIn ? familyName(change.id as Parameters<typeof familyName>[0]) : cleanGuestName(change.name ?? old?.name);
+  const name = cleanGuestName(change.name ?? old?.name);
   if (!name) return { error: 'bad-name' };
   if (everyone.some((p) => p.id !== change.id && p.name.toLowerCase() === name.toLowerCase())) return { error: 'name-taken' };
 

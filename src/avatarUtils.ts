@@ -79,10 +79,10 @@ export function useInitialsIfMissing(): void {
 /** Someone's picture from their stats key ('brad', 'profile:<id>', 'guest:<name>', 'bot:<name>') and name. */
 export function pictureForKey(key: string, name: string, profiles: Profile[]): string {
   if (key.startsWith('bot:')) return botAvatarUrl(name);
-  const id = profileIdOf(key) ?? key;
-  const photo = profiles.find((p) => p.id === id)?.picture;
-  if (photo) return photoUrl(photo, name);
-  return isFamilyFace(key) ? getAvatarData(key).avatar1 : guestAvatarUrl(name);
+  if (isFamilyFace(key)) return getAvatarData(key).avatar1;
+  const id = profileIdOf(key);
+  const photo = id && profiles.find((p) => p.id === id)?.picture;
+  return photo ? photoUrl(photo, name) : guestAvatarUrl(name);
 }
 
 /** Just the head, with nothing behind it, for standing on a body in the lobby. */
