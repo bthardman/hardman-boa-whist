@@ -102,8 +102,8 @@ const seatedAs = (c: Client, avatar: string) =>
   c.until((s) => s.players.some((p) => p.playerId === c.id && p.selectedAvatar === avatar), `${avatar} seated`);
 
 /**
- * Plays this device's turns automatically: a bid of 1 (or 2 if 1 is the forbidden number for the
- * last bidder), then the first card it's allowed to play.
+ * Plays this device's turns automatically: a bid of 3 (one of two players usually makes it,
+ * so games stay short; 2 if 3 is forbidden), then the first card it's allowed to play.
  */
 function autoPlay(c: Client) {
   c.socket.on('state_updated', (s: GameState) => {
@@ -113,7 +113,7 @@ function autoPlay(c: Client) {
       const others = s.players.filter((p, i) => i !== me);
       const isLast = others.every((p) => typeof p.bid === 'number');
       const total = others.reduce((sum, p) => sum + (p.bid ?? 0), 0);
-      c.emit('submit_bid', { roomId: s.roomId, bid: isLast && total + 1 === 7 ? 2 : 1 });
+      c.emit('submit_bid', { roomId: s.roomId, bid: isLast && total + 3 === 7 ? 2 : 3 });
     } else if (s.state === 'tricks' && s.currentTrick.length < s.players.length) {
       const hand = s.players[me].hand;
       const led = s.currentTrick[0]?.card.suit;

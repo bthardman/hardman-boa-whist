@@ -7,26 +7,16 @@
   import { AvatarChoice, MAX_PLAYERS } from '../../shared/types';
   import type { Player } from '../../shared/types';
   import { socket } from '../socket';
-  import { getAvatarData, getPlayerName } from '../avatarData';
+  import { familyFaces, getAvatarData, getPlayerName } from '../avatarData';
   import { registerErrorHandler } from '../utils/socketHandlers';
   import { soundEffects } from '../utils/soundEffects';
   import { showToast } from '../utils/toast';
+  import { openScoresheet } from '../utils/scoresheetPage';
   import SettingsSheet from './SettingsSheet.svelte';
   import BotsSheet from './BotsSheet.svelte';
   import GuestSheet from './GuestSheet.svelte';
   import StatsSheet from './StatsSheet.svelte';
   import Icon from './ui/Icon.svelte';
-
-  const preferredAvatarOrder = ['Tony', 'Rowan', 'Brad', 'Carol', 'Derek', 'Angela', 'Vanessa', 'Afroditi'];
-  const avatarChoices = (Object.values(AvatarChoice).filter((c) => c !== AvatarChoice.UNDEFINED) as AvatarChoice[]).sort(
-    (a, b) => {
-      const rank = (c: AvatarChoice) => {
-        const i = preferredAvatarOrder.indexOf(getPlayerName(c));
-        return i === -1 ? Number.MAX_SAFE_INTEGER : i;
-      };
-      return rank(a) - rank(b) || getPlayerName(a).localeCompare(getPlayerName(b));
-    }
-  );
 
   let settingsOpen = false;
   let guestOpen = false;
@@ -47,7 +37,7 @@
   let introFaceFrame: 1 | 2 = 1;
   let introFaceTimer: ReturnType<typeof setInterval> | null = null;
 
-  const introBubbles = avatarChoices.flatMap((avatarChoice, idx) =>
+  const introBubbles = familyFaces.flatMap((avatarChoice, idx) =>
     [0, 1].map((wave) => {
       const seed = idx * 3;
       const angle = (((seed * 137.508) % 360) + (wave ? 192 : 0)) * (Math.PI / 180);
@@ -136,7 +126,7 @@
       .find((part) => part.startsWith(prefix));
     if (!raw) return null;
     const value = decodeURIComponent(raw.slice(prefix.length)) as AvatarChoice;
-    return avatarChoices.includes(value) ? value : null;
+    return familyFaces.includes(value) ? value : null;
   }
 
   // Sit back down as the person you last played as, if that seat is free (not for guests).
@@ -332,7 +322,7 @@
 
       {#if $gameState}
         <ul class="grid">
-          {#each avatarChoices as choice, i (choice)}
+          {#each familyFaces as choice, i (choice)}
             {@const state = tileState(choice, players)}
             <li style="--i: {i}">
               <button
@@ -398,6 +388,9 @@
         </button>
         <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (statsOpen = true)}>
           <Icon name="trophy" size={20} /> Stats
+        </button>
+        <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={openScoresheet}>
+          <Icon name="sheet" size={20} /> Scoresheet
         </button>
       </div>
     {/if}
@@ -956,19 +949,24 @@
   .label-short {
     display: none;
   }
-  /* Narrow phones: the three buttons on one row, with the short label for computer players
+  /* Narrow phones: the four buttons on one row, icon above the label, with the short label for computer players
      (the button already shows how many there are). */
   @media (max-width: 520px) {
     .controls {
-      flex-wrap: nowrap;
-      gap: 8px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
     }
     .controls .btn {
       position: relative;
-      min-height: 44px;
-      padding: 0 0.7rem;
-      gap: 0.3rem;
-      font-size: 0.95rem;
+      flex-direction: column;
+      gap: 0.1rem;
+      min-height: 48px;
+      padding: 0.25rem 0;
+      border-radius: 14px;
+      font-size: min(0.95rem, 4.3vw);
+      line-height: 1.05;
+      letter-spacing: 0;
     }
     .bots-btn .count {
       position: absolute;
@@ -1078,11 +1076,11 @@
       margin-bottom: 0.8rem;
     }
   }
-  /* Sideways phones: the three buttons side by side under the logo, icon above the label. */
+  /* Sideways phones: the buttons two by two under the logo. */
   @media (orientation: landscape) and (max-height: 520px) {
     .controls {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
       width: min(100%, 420px);
       margin-left: auto;

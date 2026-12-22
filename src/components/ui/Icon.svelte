@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Small inline line icons (no icon font / emoji, so they render the same everywhere). */
-  export let name: 'settings' | 'scores' | 'close' | 'crown' | 'check' | 'x' | 'wifi-off' | 'plus' | 'robot' | 'trophy';
+  export let name: 'settings' | 'scores' | 'close' | 'crown' | 'check' | 'x' | 'wifi-off' | 'plus' | 'robot' | 'trophy' | 'sheet' | 'table' | 'undo';
   export let size = 22;
 </script>
 
@@ -34,6 +34,14 @@
     <path d="M12 5v14M5 12h14" />
   {:else if name === 'trophy'}
     <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4" />
+  {:else if name === 'sheet'}
+    <rect x="5" y="3" width="14" height="18" rx="2" />
+    <path d="M5 9h14M12 9v12M8 6h.01" />
+  {:else if name === 'table'}
+    <circle cx="12" cy="12" r="5" />
+    <path d="M12 2.5h.01M12 21.5h.01M2.5 12h.01M21.5 12h.01" stroke-width="3.5" />
+  {:else if name === 'undo'}
+    <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
   {:else if name === 'robot'}
     <rect x="4" y="8" width="16" height="11" rx="3" />
     <path d="M12 4v4M9 13h.01M15 13h.01M2 12v3M22 12v3" />

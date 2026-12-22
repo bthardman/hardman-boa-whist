@@ -61,3 +61,13 @@ export function getAvatarData(avatarChoice: AvatarChoice): AvatarData {
 export function getPlayerName(avatarChoice: AvatarChoice): string {
   return avatarDataMap[avatarChoice].name;
 }
+
+const FACE_ORDER = ['Tony', 'Rowan', 'Brad', 'Carol', 'Derek', 'Angela', 'Vanessa', 'Afroditi'];
+/** Everyone in the family, in the order their pictures are shown. */
+export const familyFaces = (Object.values(AvatarChoice).filter((c) => c !== AvatarChoice.UNDEFINED) as AvatarChoice[]).sort((a, b) => {
+  const rank = (c: AvatarChoice) => {
+    const i = FACE_ORDER.indexOf(getPlayerName(c));
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  return rank(a) - rank(b) || getPlayerName(a).localeCompare(getPlayerName(b));
+});

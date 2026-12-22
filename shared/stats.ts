@@ -1,9 +1,12 @@
 // Game records and stats, shared by the game server (which reports finished games), the stats
 // API on Cloudflare Pages (which stores them in D1) and the app (which shows them).
-import type { BotDifficulty, GameSpeed } from './types.ts';
+import { AvatarChoice, type BotDifficulty, type GameSpeed } from './types.ts';
 
-/** 'family': two or more people (computer players allowed). 'practice': one person against the computer. */
-export type GameKind = 'family' | 'practice';
+/**
+ * 'family': two or more people online (computer players allowed). 'practice': one person against the
+ * computer. 'local': played in person with real cards and scored on the scoresheet.
+ */
+export type GameKind = 'family' | 'practice' | 'local';
 export type RecordPlayerKind = 'family' | 'guest' | 'bot';
 
 export type GameRecordPlayer = {
@@ -70,7 +73,7 @@ export type PersonStats = {
   expected: Record<ComparedStat, number>;
 };
 
-export type PersonSummary = { key: string; family: PersonStats | null; practice: PersonStats | null };
+export type PersonSummary = { key: string } & Record<GameKind, PersonStats | null>;
 
 export type RecentGame = {
   id: string;
@@ -83,8 +86,8 @@ export type RecentGame = {
   players: { key: string; kind: RecordPlayerKind; name: string; score: number; place: number }[];
 };
 
-/** Two family members' record against each other in family games (higher place wins). */
-export type HeadToHead = { a: string; b: string; aWins: number; bWins: number; ties: number };
+/** Two family members' record against each other, online or in person (higher place wins). */
+export type HeadToHead = { kind: 'family' | 'local'; a: string; b: string; aWins: number; bWins: number; ties: number };
 
 export type StatsResponse = { people: PersonSummary[]; recent: RecentGame[]; headToHead: HeadToHead[] };
 
@@ -160,7 +163,7 @@ export function parseGameRecord(body: unknown): GameRecord | null {
   if (!body || typeof body !== 'object') return null;
   const r = body as Record<string, unknown>;
   if (!isText(r.id, 64) || !isInt(r.endedAt, 1_600_000_000_000, 4_000_000_000_000)) return null;
-  if (r.kind !== 'family' && r.kind !== 'practice') return null;
+  if (r.kind !== 'family' && r.kind !== 'practice' && r.kind !== 'local') return null;
   if (!isInt(r.winningScore, 1, 20) || !isInt(r.rounds, 1, 500) || !isText(r.winnerKey, 60)) return null;
   if (r.botDifficulty !== null && r.botDifficulty !== 'easy' && r.botDifficulty !== 'medium' && r.botDifficulty !== 'hard') return null;
   if (!Array.isArray(r.players) || r.players.length < 2 || r.players.length > 7) return null;
@@ -209,4 +212,17 @@ export function parseGameRecord(body: unknown): GameRecord | null {
     winnerKey: r.winnerKey,
     players
   };
+}
+
+const LOCAL_GAME_MAX_AGE_MS = 60 * 24 * 3600_000;
+
+/** Checks a scoresheet game: only real family members and guests, each once, and recently played. */
+export function parseLocalGame(body: unknown, now: number): GameRecord | null {
+  const game = parseGameRecord(body);
+  if (!game || game.kind !== 'local' || game.botDifficulty !== null) return null;
+  if (game.endedAt > now + 10 * 60_000 || game.endedAt < now - LOCAL_GAME_MAX_AGE_MS) return null;
+  const faces = new Set<string>(Object.values(AvatarChoice).filter((a) => a !== AvatarChoice.UNDEFINED));
+  const known = game.players.every((p) => (p.kind === 'family' ? faces.has(p.key) : p.kind === 'guest' && p.key.startsWith('guest:')));
+  const keys = new Set(game.players.map((p) => p.key));
+  return known && keys.size === game.players.length && keys.has(game.winnerKey) ? game : null;
 }

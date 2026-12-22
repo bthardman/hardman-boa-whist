@@ -1,0 +1,753 @@
+<script lang="ts">
+  // The scoresheet for playing with real cards: seat everyone, draw the first dealer, then take the
+  // bids and tick who got them, hand after hand. Runs entirely on this device (no game server) and
+  // is saved after every tap, so it survives a refresh or a locked phone.
+  import { onDestroy } from 'svelte';
+  import { MAX_PLAYERS } from '../../shared/types';
+  import { MAX_GUEST_NAME_LENGTH, cleanGuestName } from '../../shared/players';
+  import { v4 as uuidv4 } from 'uuid';
+  import { familyFaces, getAvatarData, getPlayerName } from '../avatarData';
+  import { holdLocalGame, localGameStatus, saveLocalGame } from '../utils/localGames';
+  import { closeScoresheet } from '../utils/scoresheetPage';
+  import { bidBalanceText, TRICKS_PER_ROUND } from '../utils/gameUtils';
+  import {
+    dealerOf,
+    emptySheet,
+    flipResult,
+    forbiddenFor,
+    isSheet,
+    nextBidder,
+    recordOf,
+    resultPossible,
+    saveRound,
+    scoresOf,
+    setBid,
+    startSheet,
+    totalOf,
+    winnerOf,
+    type Sheet
+  } from '../utils/scoresheet';
+  import { soundEffects } from '../utils/soundEffects';
+  import { showToast } from '../utils/toast';
+  import BidSelector from './BidSelector.svelte';
+  import RoundTable from './RoundTable.svelte';
+  import ScoresheetGrid from './ScoresheetGrid.svelte';
+  import StatsSheet from './StatsSheet.svelte';
+  import Icon from './ui/Icon.svelte';
+
+  const STORAGE_KEY = 'boa_whist_scoresheet';
+  const MAX_UNDO = 40;
+
+  function load(): { sheet: Sheet; past: Sheet[] } {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+      if (isSheet(saved?.sheet)) return { sheet: saved.sheet, past: (saved.past ?? []).filter(isSheet) };
+    } catch {
+      /* nothing saved, or storage blocked: start afresh */
+    }
+    return { sheet: emptySheet(), past: [] };
+  }
+  let { sheet, past } = load();
+  $: try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ sheet, past }));
+  } catch {
+    /* storage blocked: it just won't survive a refresh */
+  }
+
+  /** Moves on one step, remembering the last one for Undo. */
+  function step(next: Sheet) {
+    past = [...past, sheet].slice(-MAX_UNDO);
+    sheet = next;
+    editing = null;
+  }
+  function undo() {
+    if (!past.length) return;
+    sheet = past[past.length - 1];
+    past = past.slice(0, -1);
+    editing = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Where we are
+  // ---------------------------------------------------------------------------
+  /** A seat picked out by tapping: to change its bid, or to swap seats while setting up. */
+  let editing: number | null = null;
+  /** The paper-style sheet (to start with), or this hand's bids round the table. Remembered on this device. */
+  const VIEW_KEY = 'boa_whist_scoresheet_view';
+  let paper = true;
+  try {
+    paper = localStorage.getItem(VIEW_KEY) !== 'bids';
+  } catch {
+    /* storage blocked: start with the sheet */
+  }
+  function switchView() {
+    paper = !paper;
+    try {
+      localStorage.setItem(VIEW_KEY, paper ? 'sheet' : 'bids');
+    } catch {
+      /* storage blocked: it just isn't remembered */
+    }
+  }
+  let statsOpen = false;
+
+  $: settingUp = sheet.firstDealer === null;
+  $: scores = scoresOf(sheet);
+  $: winner = settingUp ? null : winnerOf(sheet);
+  $: dealer = settingUp ? null : dealerOf(sheet);
+  $: bidding = editing ?? nextBidder(sheet);
+  /** "Bids 9/7", then "2 over" once everyone has bid. */
+  $: [bidsLabel, overUnder] = bidBalanceText(totalOf(sheet.bids)).split(' · ');
+  $: gotIt = sheet.marking?.filter(Boolean).length ?? 0;
+  $: adds = !sheet.marking || resultPossible(sheet.bids as number[], sheet.marking);
+  $: stage = settingUp
+    ? 'setup'
+    : drawing !== null
+      ? 'draw'
+      : winner !== null
+        ? 'won'
+        : sheet.marking
+          ? 'marking'
+          : bidding !== null
+            ? 'bidding'
+            : 'playing';
+  $: seatAction = {
+    setup: () => (editing === null ? 'Pick up to swap seats' : 'Swap here'),
+    draw: null,
+    won: null,
+    marking: () => 'Change',
+    bidding: () => 'Set this bid',
+    playing: () => 'Change this bid'
+  }[stage];
+
+  function tapSeat(seat: number) {
+    if (stage === 'marking' && sheet.marking) {
+      sheet = { ...sheet, marking: sheet.marking.map((m, i) => (i === seat ? !m : m)) };
+    } else if (stage === 'setup' && editing !== null && editing !== seat) {
+      const players = [...sheet.players];
+      [players[editing], players[seat]] = [players[seat], players[editing]];
+      sheet = { ...sheet, players };
+      editing = null;
+    } else {
+      editing = editing === seat ? null : seat;
+    }
+  }
+
+  // A finished game goes to the family's stats, tagged as played in person. A correction made
+  // afterwards replaces it.
+  $: if (stage === 'won') {
+    const record = recordOf(sheet, Date.now());
+    if (record) saveLocalGame(record);
+  } else if (sheet.id) holdLocalGame(sheet.id);
+  const SAVE_TEXT = {
+    saving: 'Saving to Stats…',
+    saved: 'Saved to Stats.',
+    waiting: 'No connection: this game will be saved to Stats later.',
+    refused: "This game couldn't be saved to Stats."
+  };
+
+  // ---------------------------------------------------------------------------
+  // Setting up
+  // ---------------------------------------------------------------------------
+  let guestName = '';
+  $: guests = sheet.players.filter((p) => p.key.startsWith('guest:'));
+  $: seatOf = new Map(sheet.players.map((p, i) => [p.key, i]));
+
+  function addPlayer(key: string, name: string): boolean {
+    if (sheet.players.length >= MAX_PLAYERS) {
+      showToast(`${MAX_PLAYERS} players is the most that 7 cards each allows.`);
+      return false;
+    }
+    sheet = { ...sheet, players: [...sheet.players, { key, name }] };
+    soundEffects.playAvatarSelect();
+    return true;
+  }
+  function removePlayer(key: string) {
+    sheet = { ...sheet, players: sheet.players.filter((p) => p.key !== key) };
+    editing = null;
+  }
+  function addGuest() {
+    const name = cleanGuestName(guestName);
+    if (!name) {
+      showToast(`Use up to ${MAX_GUEST_NAME_LENGTH} letters or numbers. For family, tap their picture.`, 'error');
+      return;
+    }
+    const key = `guest:${name.toLowerCase()}`;
+    if (seatOf.has(key)) showToast(`${name} is already at the table.`);
+    else if (addPlayer(key, name)) guestName = '';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Drawing the first dealer: a highlight runs round the table and slows to a stop
+  // ---------------------------------------------------------------------------
+  let drawing: number | null = null;
+  let drawn = false;
+  let drawTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(drawTimer));
+
+  function start() {
+    if (sheet.players.length < 2) return;
+    step(startSheet(sheet, Math.random(), uuidv4()));
+    const n = sheet.players.length;
+    const landing = dealerOf(sheet);
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let left = calm ? 0 : Math.max(2, Math.ceil(14 / n)) * n;
+    drawn = false;
+    const hop = () => {
+      drawing = (((landing - left) % n) + n) % n;
+      if (left === 0) {
+        drawn = true;
+        soundEffects.playAvatarSelect();
+        drawTimer = setTimeout(() => (drawing = null), 1800);
+        return;
+      }
+      soundEffects.playCard();
+      left--;
+      drawTimer = setTimeout(hop, left > 6 ? 70 : 90 + (6 - left) * 45);
+    };
+    hop();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Each hand
+  // ---------------------------------------------------------------------------
+  function bid(value: number) {
+    if (bidding === null || dealer === null) return;
+    const seat = bidding;
+    const dealerHadBid = sheet.bids[dealer] !== null;
+    step(setBid(sheet, seat, value));
+    soundEffects.playBidReceived();
+    if (seat !== dealer && dealerHadBid && sheet.bids[dealer] === null) {
+      showToast(`That makes ${TRICKS_PER_ROUND}, so ${sheet.players[dealer].name} has to bid again.`);
+    }
+  }
+  function finishHand() {
+    step({ ...sheet, marking: sheet.players.map(() => false) });
+  }
+  function saveHand() {
+    step(saveRound(sheet));
+    if (winnerOf(sheet) !== null) soundEffects.playGameEnd();
+    else soundEffects.playHandWin();
+  }
+  function newTable() {
+    step({ ...emptySheet(), target: sheet.target, players: sheet.players });
+  }
+
+  $: standings = sheet.players.map((p, seat) => ({ ...p, seat, score: scores[seat] })).sort((a, b) => b.score - a.score);
+</script>
+
+<main class="sheet-page {stage}">
+  <header class="top">
+    <button class="icon-btn" type="button" aria-label="Close the scoresheet" on:click={closeScoresheet}><Icon name="close" /></button>
+    <div class="title">
+      <h1>{settingUp ? 'Scoresheet' : winner !== null ? 'Final scores' : `Hand ${sheet.rounds.length + 1}`}</h1>
+      <p>{settingUp ? 'For playing with real cards' : `First to ${sheet.target}${dealer !== null && drawing === null && winner === null ? ` · ${sheet.players[dealer].name} deals` : ''}`}</p>
+    </div>
+    {#if !settingUp}
+      <button class="icon-btn" type="button" aria-label="Undo" disabled={!past.length || drawing !== null} on:click={undo}><Icon name="undo" /></button>
+      <button class="view" type="button" aria-label={paper ? "Show this hand's bids round the table" : 'Show the scoresheet'} disabled={drawing !== null} on:click={switchView}>
+        <Icon name={paper ? 'table' : 'sheet'} size={20} /> {paper ? 'Bids' : 'Sheet'}
+      </button>
+    {/if}
+  </header>
+
+  <section class="board" aria-label={paper ? 'The scores' : 'The table'}>
+    {#if paper && !settingUp && stage !== 'draw'}
+      <ScoresheetGrid
+        {sheet}
+        active={stage === 'bidding' ? bidding : null}
+        on:seat={(e) => tapSeat(e.detail)}
+        on:flip={(e) => step(flipResult(sheet, e.detail.round, e.detail.seat))}
+        on:restart={newTable}
+      />
+    {:else}
+    <RoundTable
+      players={sheet.players}
+      scores={settingUp || stage === 'draw' ? null : scores}
+      bids={sheet.bids}
+      dealer={stage === 'draw' || stage === 'won' ? (drawn ? dealer : null) : dealer}
+      active={drawing ?? (stage === 'won' ? winner : stage === 'marking' ? null : settingUp ? editing : bidding)}
+      marking={sheet.marking}
+      action={seatAction}
+      on:seat={(e) => tapSeat(e.detail)}
+    >
+      {#if settingUp && !sheet.players.length}
+        <p class="mid">Nobody's sat down yet</p>
+      {:else if settingUp && sheet.players.length > 1}
+        <p class="mid">{editing === null ? 'Tap two seats to swap them' : `Swap ${sheet.players[editing].name} with…`}</p>
+      {:else if stage === 'draw'}
+        <p class="mid big">{drawn && dealer !== null ? `${sheet.players[dealer].name} deals!` : 'Who deals first?'}</p>
+      {:else if stage === 'bidding' || stage === 'playing' || stage === 'marking'}
+        <p class="mid big">{bidsLabel}</p>
+        {#if stage !== 'bidding' && overUnder}<p class="mid big">{overUnder}</p>{/if}
+      {/if}
+    </RoundTable>
+    {/if}
+  </section>
+
+  <section class="panel">
+    {#if stage === 'setup'}
+      <p class="lede">Tap yourself, then everyone <strong>clockwise</strong> (to your left).</p>
+      <ul class="tray">
+        {#each familyFaces as face (face)}
+          {@const seat = seatOf.get(face)}
+          <li>
+            <button
+              type="button"
+              class="pick"
+              class:in={seat !== undefined}
+              data-face={face}
+              data-no-button-sound="true"
+              aria-pressed={seat !== undefined}
+              on:click={() => (seat === undefined ? addPlayer(face, getPlayerName(face)) : removePlayer(face))}
+            >
+              <span class="photo">
+                <img src={getAvatarData(face).avatar1} alt="" />
+                {#if seat !== undefined}<span class="order num">{seat + 1}</span>{/if}
+              </span>
+              <span>{getPlayerName(face)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      <div class="extras">
+        <form class="guest" on:submit|preventDefault={addGuest}>
+          <input bind:value={guestName} maxlength={MAX_GUEST_NAME_LENGTH} placeholder="Add a guest" aria-label="Someone else’s name" autocapitalize="words" enterkeyhint="done" />
+          <button type="submit" disabled={!guestName.trim()}>Add</button>
+        </form>
+        {#each guests as g (g.key)}
+          <button type="button" class="chip" aria-label="Remove {g.name}" on:click={() => removePlayer(g.key)}>{g.name} <Icon name="x" size={14} /></button>
+        {/each}
+        <div class="target" role="group" aria-label="Points to win">
+          <span>First to</span>
+          {#each [1, 2, 3, 4, 5] as n}
+            <button type="button" class="num" class:on={sheet.target === n} aria-pressed={sheet.target === n} on:click={() => (sheet = { ...sheet, target: n })}>{n}</button>
+          {/each}
+        </div>
+      </div>
+      <button class="btn btn-primary btn-block go" type="button" disabled={sheet.players.length < 2} on:click={start}>
+        {sheet.players.length < 2 ? 'Seat at least 2 players' : 'Draw the first dealer'}
+      </button>
+    {:else if stage === 'draw'}
+      <p class="prompt">{drawn ? 'The deal moves clockwise after every hand.' : 'Drawing…'}</p>
+    {:else if stage === 'bidding' && bidding !== null}
+      {@const forbidden = forbiddenFor(sheet, bidding)}
+      <div class="paper">
+        <h2>What does {sheet.players[bidding].name} bid?</h2>
+        <BidSelector {forbidden} on:bid={(e) => bid(e.detail.bid)} />
+        <p class="note">
+          {#if forbidden !== null}
+            Bidding last, so not {forbidden}: that would make the total {TRICKS_PER_ROUND}.
+          {:else}
+            Tap anyone {paper ? 'in the bottom row' : 'at the table'} to set or change their bid.
+          {/if}
+        </p>
+      </div>
+    {:else if stage === 'playing'}
+      <p class="prompt">All bids are in. Play the hand!</p>
+      <button class="btn btn-primary btn-block" type="button" on:click={finishHand}>Hand finished</button>
+    {:else if stage === 'marking'}
+      <p class="prompt">Tap everyone who <strong>got their bid</strong></p>
+      {#if !adds}<p class="warn" role="status">Is that right? It doesn't add up to {TRICKS_PER_ROUND} tricks.</p>{/if}
+      <button class="btn btn-primary btn-block" type="button" on:click={saveHand}>
+        {gotIt === 0 ? 'Nobody got it: save' : `Save: ${gotIt} got ${gotIt === 1 ? 'their bid' : 'their bids'}`}
+      </button>
+    {:else if winner !== null}
+      <div class="paper">
+        <h2 class="wins"><Icon name="trophy" size={26} /> {sheet.players[winner].name} wins!</h2>
+        <ol class="standings">
+          {#each standings as s (s.key)}
+            <li class:first={s.seat === winner}><span>{s.name}</span><span class="num">{s.score}</span></li>
+          {/each}
+        </ol>
+      </div>
+      <p class="hint" role="status">
+        {SAVE_TEXT[$localGameStatus]} <button type="button" class="link" on:click={() => (statsOpen = true)}>See everyone's stats</button>
+      </p>
+      <div class="pair">
+        <button class="btn btn-primary" type="button" on:click={start}>Play again</button>
+        <button class="btn btn-ghost" type="button" on:click={newTable}>Change players</button>
+      </div>
+    {/if}
+  </section>
+</main>
+
+{#if statsOpen}
+  <StatsSheet where="local" on:close={() => (statsOpen = false)} />
+{/if}
+
+<style>
+  .sheet-page {
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    overflow: hidden;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .title {
+    flex: 1;
+    min-width: 0;
+  }
+  .title h1,
+  .title p {
+    margin: 0;
+    line-height: 1.1;
+  }
+  .title h1 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.6rem;
+  }
+  .title p {
+    color: var(--on-felt-muted);
+    font-size: 0.92rem;
+  }
+  .icon-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .view {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 44px;
+    padding: 0 0.8rem;
+    border: 1.5px solid rgba(234, 244, 251, 0.22);
+    border-radius: 999px;
+    background: rgba(11, 34, 54, 0.55);
+    color: var(--on-felt);
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 1.1rem;
+    cursor: pointer;
+  }
+  .view:disabled {
+    opacity: 0.4;
+  }
+  .board {
+    min-height: 0;
+  }
+  .mid {
+    margin: 0;
+    color: var(--on-felt-muted);
+    line-height: 1.2;
+  }
+  .mid.big {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 1.35rem;
+    color: var(--on-felt);
+  }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    width: min(100%, 560px);
+    margin: 0 auto;
+    min-height: 0;
+  }
+  .lede,
+  .prompt,
+  .warn {
+    margin: 0;
+    text-align: center;
+  }
+  .lede {
+    color: var(--on-felt-muted);
+    font-size: 0.95rem;
+    line-height: 1.3;
+  }
+  .lede strong {
+    color: var(--on-felt);
+  }
+  .prompt {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 1.45rem;
+    line-height: 1.15;
+  }
+  .warn {
+    color: #ffd36b;
+    line-height: 1.3;
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--on-felt-muted);
+    font-size: 0.92rem;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .link {
+    padding: 0.3rem 0;
+    border: 0;
+    background: none;
+    color: var(--ice);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  /* ---------- Setting up ---------- */
+  .tray {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pick {
+    width: 100%;
+    display: grid;
+    justify-items: center;
+    gap: 0.25rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--on-felt);
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: min(1.05rem, 4.2vw);
+    line-height: 1.1;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .photo {
+    position: relative;
+    width: min(100%, 60px);
+    aspect-ratio: 1;
+  }
+  .photo img {
+    width: 100%;
+    height: 100%;
+    border-radius: 28%;
+    object-fit: cover;
+    background: linear-gradient(160deg, var(--felt-light), var(--felt-deep));
+    box-shadow: inset 0 0 0 2px rgba(234, 244, 251, 0.12);
+  }
+  .pick.in img {
+    box-shadow: 0 0 0 3px var(--ice);
+  }
+  .pick.in {
+    color: var(--ice);
+  }
+  .order {
+    position: absolute;
+    right: -5px;
+    top: -5px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--ice);
+    color: var(--ink);
+    font-size: 15px;
+    line-height: 1;
+  }
+  .extras {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 14px;
+  }
+  .guest {
+    display: flex;
+    flex: 1 1 170px;
+    max-width: 280px;
+  }
+  .guest input,
+  .guest button {
+    min-height: 42px;
+    border: 1.5px solid rgba(234, 244, 251, 0.3);
+    background: rgba(4, 16, 27, 0.45);
+    color: var(--on-felt);
+    font: inherit;
+  }
+  .guest input {
+    flex: 1;
+    min-width: 0;
+    padding: 0 0.8rem;
+    border-right: 0;
+    border-radius: 999px 0 0 999px;
+    font-size: max(16px, 1rem); /* smaller makes iPhones zoom in */
+  }
+  .guest input::placeholder {
+    color: var(--on-felt-muted);
+  }
+  .guest button {
+    padding: 0 1rem;
+    border-radius: 0 999px 999px 0;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .guest button:disabled {
+    color: var(--on-felt-muted);
+    cursor: default;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 38px;
+    padding: 0 0.8rem;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(143, 221, 251, 0.18);
+    color: var(--ice);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .target {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .target span {
+    margin-right: 0.3rem;
+    white-space: nowrap;
+  }
+  .target button {
+    width: 36px;
+    height: 42px;
+    border: 0;
+    border-radius: 10px;
+    background: rgba(4, 16, 27, 0.45);
+    color: var(--on-felt-muted);
+    font-size: 1.2rem;
+    cursor: pointer;
+  }
+  .target button.on {
+    background: var(--ice);
+    color: var(--ink);
+  }
+
+  /* ---------- Bids and results ---------- */
+  .paper {
+    padding: 0.9rem 0.9rem 0.8rem;
+    border-radius: var(--radius-lg);
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: var(--shadow-sheet);
+  }
+  .paper h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.5rem;
+    line-height: 1.05;
+    text-align: center;
+  }
+  .note {
+    margin: 0.6rem 0 0;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .wins {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+  }
+  .standings {
+    list-style: none;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    columns: 2;
+    column-gap: 1.2rem;
+  }
+  .standings li {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.2rem 0.5rem;
+    break-inside: avoid;
+  }
+  .standings span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .standings .num {
+    font-size: 1.2rem;
+    line-height: 1.2;
+  }
+  .standings .first {
+    border-radius: 8px;
+    background: #fff1c9;
+    font-weight: 800;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .pair .btn {
+    padding: 0 0.4rem;
+    font-size: 1.15rem;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 520px) {
+    .tray {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  /* Small phones: the setup panel scrolls if it has to, but the table always keeps some room. */
+  .setup {
+    grid-template-rows: auto minmax(140px, 1fr) minmax(0, auto);
+  }
+  .setup .panel {
+    overflow-y: auto;
+    padding: 6px 6px 8px; /* so the number badges and the button's edge aren't clipped */
+  }
+  .setup .go {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    flex: 0 0 auto;
+  }
+  .setup .go:disabled {
+    background: #1b4261;
+  }
+
+  /* Landscape: the table on the left, what to do next on the right. */
+  @media (orientation: landscape) and (min-width: 640px) {
+    .sheet-page {
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 42%);
+      grid-template-rows: auto minmax(0, 1fr);
+      column-gap: 1.5rem;
+    }
+    .top {
+      grid-column: 1 / -1;
+    }
+    .panel {
+      align-self: center;
+      max-height: 100%;
+    }
+    .tray {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .photo {
+      width: min(100%, 76px);
+    }
+  }
+  @media (orientation: landscape) and (max-height: 520px) {
+    .tray {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+    .pick {
+      font-size: 0.8rem;
+    }
+  }
+</style>

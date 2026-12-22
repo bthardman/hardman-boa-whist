@@ -5,6 +5,9 @@
   import GameBoard from './components/GameBoard.svelte';
   import WinnerScreen from './components/WinnerScreen.svelte';
   import WakeScreen from './components/WakeScreen.svelte';
+  import Scoresheet from './components/Scoresheet.svelte';
+  import { scoresheetOpen } from './utils/scoresheetPage';
+  import './utils/localGames'; // sends any finished scoresheet games still waiting for a connection
   import { soundEffects } from './utils/soundEffects';
   import { toasts } from './utils/toast';
   import { keepScreenOn } from './utils/prefs'; // also applies the saved text size before anything renders
@@ -19,11 +22,13 @@
   let stopJoinErrors: (() => void) | null = null;
 
   $: if ($localSocketId) everConnected = true;
+  // Coming back from the scoresheet is a fresh start: the server may have gone to sleep meanwhile.
+  $: if ($scoresheetOpen) everConnected = false;
   $: phase = $gameState?.state;
   $: inGame = phase === 'bidding' || phase === 'tricks' || phase === 'round_end';
-  // Keep the screen on while at the table (playing, watching, the result, or seated in the lobby),
+  // Keep the screen on while at the table (playing, watching, the result, seated in the lobby, or scoring),
   // so a phone doesn't go to sleep and drop out of the game.
-  $: atTable = inGame || phase === 'winner' || (phase === 'lobby' && !!$localPlayer && isSeated($localPlayer));
+  $: atTable = $scoresheetOpen || inGame || phase === 'winner' || (phase === 'lobby' && !!$localPlayer && isSeated($localPlayer));
   $: setKeepAwake($keepScreenOn && atTable);
 
   function onDocumentClick(event: MouseEvent) {
@@ -53,7 +58,9 @@
 
 <svelte:document on:click={onDocumentClick} />
 
-{#if joinBlockedMessage}
+{#if $scoresheetOpen}
+  <Scoresheet />
+{:else if joinBlockedMessage}
   <main class="notice" role="alert">
     <img src="/logo/logo.webp" alt="Hardman Boa-Whist" />
     <h1>Can't join the table</h1>

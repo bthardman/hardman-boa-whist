@@ -89,7 +89,11 @@ export async function ensureSchema(db: D1Like): Promise<void> {
 /** Stores a finished game. Storing the same game twice (a retried report) changes nothing. */
 export async function insertGame(db: D1Like, game: GameRecord): Promise<void> {
   await ensureSchema(db);
-  await db.batch([
+  await db.batch(insertStatements(db, game));
+}
+
+function insertStatements(db: D1Like, game: GameRecord): D1Statement[] {
+  return [
     db
       .prepare(
         `INSERT OR IGNORE INTO games (id, ended_at, kind, winning_score, rounds, bot_difficulty, winner_key)
@@ -109,7 +113,32 @@ export async function insertGame(db: D1Like, game: GameRecord): Promise<void> {
           p.sliders, p.earlyRounds, p.lastHearts, p.highBids, p.bidCounts.join(',')
         )
     )
+  ];
+}
+
+/** Far more than anyone plays in 30 days; only there to stop somebody filling the database. */
+const MAX_LOCAL_GAMES_A_MONTH = 300;
+
+/**
+ * Stores a scoresheet game. Sending the same game again replaces it, so a correction made after the
+ * game was won is kept. Online games can't be changed this way.
+ */
+export async function saveLocalGame(db: D1Like, game: GameRecord): Promise<'saved' | 'not-local' | 'full'> {
+  await ensureSchema(db);
+  const existing = await db.prepare(`SELECT kind FROM games WHERE id = ?`).bind(game.id).all<{ kind: GameKind }>();
+  if (existing.results.length) {
+    if (existing.results[0].kind !== 'local') return 'not-local';
+  } else {
+    const since = Date.now() - 30 * 24 * 3600_000;
+    const count = await db.prepare(`SELECT COUNT(*) AS n FROM games WHERE kind = 'local' AND ended_at > ?`).bind(since).all<{ n: number }>();
+    if (Number(count.results[0]?.n) >= MAX_LOCAL_GAMES_A_MONTH) return 'full';
+  }
+  await db.batch([
+    db.prepare(`DELETE FROM game_players WHERE game_id = ?`).bind(game.id),
+    db.prepare(`DELETE FROM games WHERE id = ?`).bind(game.id),
+    ...insertStatements(db, game)
   ]);
+  return 'saved';
 }
 
 type TotalsRow = {
@@ -131,7 +160,7 @@ type TotalsRow = {
 
 /**
  * Everyone's stats (family members only: guests and computer players appear in the history but
- * don't get stats), split into family games and practice, plus the most recent games.
+ * don't get stats), split into online family games, in-person games and practice, plus the most recent games.
  */
 export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResponse> {
   await ensureSchema(db);
@@ -178,7 +207,7 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
   const streaks = new Map<string, { best: number; current: number }>();
   const bidCounts = new Map<string, number[]>();
   const expected = new Map<string, Record<ComparedStat, number>>();
-  const familyGames = new Map<string, { key: string; place: number }[]>();
+  const rivalGames = { family: new Map<string, Rival[]>(), local: new Map<string, Rival[]>() };
   for (const row of results.results) {
     if (row.player_kind !== 'family') continue;
     const id = `${row.player_key}|${row.kind}`;
@@ -198,17 +227,17 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
     for (const stat of COMPARED_STATS) share[stat] += game.totals[stat] / game.seats;
     expected.set(id, share);
 
-    if (row.kind === 'family') {
-      const seats = familyGames.get(row.game_id) ?? [];
+    if (row.kind !== 'practice') {
+      const seats = rivalGames[row.kind].get(row.game_id) ?? [];
       seats.push({ key: row.player_key, place: Number(row.place) });
-      familyGames.set(row.game_id, seats);
+      rivalGames[row.kind].set(row.game_id, seats);
     }
   }
-  const headToHead = tallyHeadToHead(familyGames.values());
+  const headToHead = [...tallyHeadToHead('family', rivalGames.family.values()), ...tallyHeadToHead('local', rivalGames.local.values())];
 
   const people = new Map<string, PersonSummary>();
   for (const row of totals.results) {
-    const person = people.get(row.player_key) ?? { key: row.player_key, family: null, practice: null };
+    const person = people.get(row.player_key) ?? { key: row.player_key, family: null, practice: null, local: null };
     const streak = streaks.get(`${row.player_key}|${row.kind}`) ?? { best: 0, current: 0 };
     const stats: PersonStats = {
       games: Number(row.games),
@@ -293,15 +322,17 @@ const COLUMN: Record<ComparedStat, keyof ResultRow> = {
 };
 const comparedValue = (row: ResultRow, stat: ComparedStat) => Number(row[COLUMN[stat]] ?? 0);
 
-/** Each pair of family members' record in the family games they both played: the higher place wins. */
-function tallyHeadToHead(games: Iterable<{ key: string; place: number }[]>): HeadToHead[] {
+type Rival = { key: string; place: number };
+
+/** Each pair of family members' record in the games they both played: the higher place wins. */
+function tallyHeadToHead(kind: HeadToHead['kind'], games: Iterable<Rival[]>): HeadToHead[] {
   const pairs = new Map<string, HeadToHead>();
   for (const seats of games) {
     for (const x of seats) {
       for (const y of seats) {
         if (x.key >= y.key) continue; // each pair once, in name order
         const id = `${x.key}|${y.key}`;
-        const pair = pairs.get(id) ?? { a: x.key, b: y.key, aWins: 0, bWins: 0, ties: 0 };
+        const pair = pairs.get(id) ?? { kind, a: x.key, b: y.key, aWins: 0, bWins: 0, ties: 0 };
         if (x.place < y.place) pair.aWins++;
         else if (y.place < x.place) pair.bWins++;
         else pair.ties++;

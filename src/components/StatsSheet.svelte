@@ -10,6 +10,13 @@
   import Icon from './ui/Icon.svelte';
 
   const dispatch = createEventDispatcher<{ close: void }>();
+  /** Family stats and rivals: online games, or ones played in person and scored on the scoresheet. */
+  export let where: 'family' | 'local' = 'family';
+  const places = [
+    { value: 'family', label: 'Online' },
+    { value: 'local', label: 'In person' }
+  ] as const;
+
   type Tab = 'family' | 'rivals' | 'practice' | 'recent';
   const tabs: { value: Tab; label: string }[] = [
     { value: 'family', label: 'Family' },
@@ -58,10 +65,10 @@
       })
       .sort((a, b) => b.s.wins - a.s.wins || winRate(b.s) - winRate(a.s) || b.s.games - a.s.games);
   }
-  $: rows = data && (tab === 'family' || tab === 'practice') ? ranked(data, tab) : [];
+  $: rows = data && (tab === 'family' || tab === 'practice') ? ranked(data, tab === 'family' ? where : tab) : [];
   /** Head-to-head pairs, most games together first. */
   $: rivals = (data?.headToHead ?? [])
-    .slice()
+    .filter((r) => r.kind === where)
     .sort((x, y) => y.aWins + y.bWins + y.ties - (x.aWins + x.bWins + x.ties) || personName(x.a).localeCompare(personName(y.a)));
 
   const when = (ms: number) =>
@@ -94,6 +101,14 @@
       {/each}
     </div>
 
+    {#if data && (tab === 'family' || tab === 'rivals')}
+      <div class="places" role="group" aria-label="Which games">
+        {#each places as p}
+          <button type="button" class:active={where === p.value} aria-pressed={where === p.value} on:click={() => (where = p.value)}>{p.label}</button>
+        {/each}
+      </div>
+    {/if}
+
     {#if failed}
       <p class="note">Stats aren't available right now.</p>
     {:else if !data}
@@ -109,6 +124,7 @@
               <div class="game-head">
                 <span class="when">{when(game.endedAt)}</span>
                 {#if game.kind === 'practice'}<span class="tag">Practice</span>{/if}
+                {#if game.kind === 'local'}<span class="tag local">In person</span>{/if}
                 {#if game.botDifficulty}<span class="tag">{difficultyLabel[game.botDifficulty]} computer</span>{/if}
               </div>
               {#if winner}
@@ -130,7 +146,7 @@
       {#if !rivals.length}
         <p class="note">Head-to-head records appear once two family members have finished a game together.</p>
       {:else}
-        <p class="note small">Who finished higher in the family games they played together.</p>
+        <p class="note small">Who finished higher in the {where === 'local' ? 'in-person' : 'online'} games they played together.</p>
         <ol class="rivals">
           {#each rivals as r (r.a + r.b)}
             <li>
@@ -150,7 +166,7 @@
       {/if}
     {:else if !rows.length}
       <p class="note">
-        {tab === 'practice' ? 'No practice games yet. Play on your own against the computer and they show up here.' : 'No family games yet. Finish a game and it shows up here.'}
+        {tab === 'practice' ? 'No practice games yet. Play on your own against the computer and they show up here.' : where === 'local' ? 'No in-person games yet. Playing with real cards? Keep score on the Scoresheet and finished games show up here.' : 'No online family games yet. Finish a game and it shows up here.'}
       </p>
     {:else}
       <ol class="people">
@@ -248,6 +264,32 @@
     background: var(--ink);
     color: var(--ice);
     box-shadow: 0 2px 6px rgba(14, 34, 53, 0.3);
+  }
+  .places {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    margin: -0.2rem 0 0.8rem;
+  }
+  .places button {
+    min-height: 36px;
+    padding: 0 1rem;
+    border: 1.5px solid var(--paper-line);
+    border-radius: 999px;
+    background: none;
+    color: var(--ink-soft);
+    font-weight: 700;
+    font-size: 0.92rem;
+    cursor: pointer;
+  }
+  .places button.active {
+    border-color: var(--ink);
+    color: var(--ink);
+    background: white;
+  }
+  .tag.local {
+    background: #d9f1fb;
+    color: #0f5876;
   }
   .note {
     margin: 0.5rem 0;

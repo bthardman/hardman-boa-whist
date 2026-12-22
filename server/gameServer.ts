@@ -76,19 +76,23 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
   });
 
   // Stats live on the Pages site; this passes them through so the app can always ask its own
-  // address for /api/stats (whether it was loaded from Pages, from here, or from the Vite dev server).
-  app.get('/api/stats', async (_req, res) => {
+  // address for them (whether it was loaded from Pages, from here, or from the Vite dev server).
+  const passToStats = async (path: string, init: RequestInit, res: express.Response) => {
     if (!statsUrl) {
       res.status(503).json({ error: 'Stats are not set up on this server' });
       return;
     }
     try {
-      const upstream = await fetch(`${statsUrl.replace(/\/+$/, '')}/api/stats`, { headers: { accept: 'application/json' } });
+      const upstream = await fetch(`${statsUrl.replace(/\/+$/, '')}${path}`, init);
       res.status(upstream.status).type('application/json').send(await upstream.text());
     } catch {
       res.status(502).json({ error: 'Stats are unavailable right now' });
     }
-  });
+  };
+  app.get('/api/stats', (_req, res) => passToStats('/api/stats', { headers: { accept: 'application/json' } }, res));
+  app.post('/api/local-games', express.json({ limit: '20kb' }), (req, res) =>
+    passToStats('/api/local-games', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req.body) }, res)
+  );
 
   // Serve the built front end when available (the Render address still works as a fallback).
   // Same caching as public/_headers on Cloudflare: the app's renamed-on-change files for a year,

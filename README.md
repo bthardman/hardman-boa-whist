@@ -114,7 +114,8 @@ The game can sit on your home screen like an app and open full screen, with no b
 Tap **Stats** in the lobby, or **See everyone's stats** after a game.
 
 - **Family:** each family member's wins, games and win rate, the bid they make most often ("Usually bids 1"), and any **badges** they've earned. Tap someone to see what their badges mean. Every finished game with two or more people counts, with or without computer players.
-- **Rivals:** head-to-head records: for each pair of family members, who finished higher in the family games they both played.
+- **Rivals:** head-to-head records: for each pair of family members, who finished higher in the games they both played.
+- Family and Rivals each switch between **Online** and **In person** (games scored on the [scoresheet](#scoresheet-for-real-cards)).
 - **Practice:** the same as Family, for games played alone against the computer, kept separate so practice doesn't inflate anyone's record.
 - **Recent:** the last 20 finished games: when, who won, and everyone's final score. Guests appear here by name, but don't get stats of their own.
 
@@ -153,6 +154,19 @@ Computer players show up as **Player 2**, **Player 3** and so on, each with a ro
   - **Hard** imagines hundreds of ways the hidden cards could be dealt, plays each one out (expecting sharp opponents), and picks whatever most often lands exactly on its bid. It reads the bids already made and expects the table to add up to about 7. Once its own bid is out of reach, it plays to make you miss yours, for example sliding a trick onto someone who bid 0.
 
 Computer players don't cheat: they only know their own hand and what has been played in front of everyone.
+
+## Scoresheet for real cards
+
+Playing in person? Tap **Scoresheet** in the lobby (or on the "waking up" screen: it doesn't need the game server) and one person keeps score.
+
+1. **Seat everyone.** Tap yourself, then everyone clockwise. Add visitors by name, and tap two seats on the table to swap them. Choose the points to win.
+2. **Draw the first dealer.** It's picked at random, and the deal then moves one seat clockwise after every hand.
+3. **Enter the bids.** It asks each person in turn, starting on the dealer's left. The dealer bids last and can't make the total 7. Tap a face to change a bid.
+4. **After the hand,** tap everyone who got their bid and save. Points are added and the deal moves on. The first to the target with a clear lead wins.
+
+**Undo** steps back as far as you need. The game is written out like a paper scoresheet: a column each with their picture at the top, the bid small in the corner, the running score big, and who dealt down the side. Tap an old result to correct it. **Bids** swaps to this hand's bids, shown big round the table, and **Sheet** swaps back; you can enter bids and results on either. The game is saved on the device after every tap, so a locked phone or a refresh loses nothing.
+
+Finished games go to **Stats** under **In person**, kept apart from online games. With no signal they wait on the device and are sent later. The app never sees your cards, so in-person stats have the bid badges (High caller, Zero caller) but not Slider, Early bird or Final card heart.
 
 ## Running it locally
 
@@ -226,9 +240,10 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `server/bot/` | Computer players: what each one may see, the Easy/Medium/Hard strategies, and the Monte Carlo search |
 | `shared/types.ts` | Types shared by the client and server |
 | `shared/stats.ts` | The finished-game record and the stats the app shows |
-| `functions/api/` | The stats API, run by Cloudflare Pages: `POST /api/games` (from the game server), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
+| `functions/api/` | The stats API, run by Cloudflare Pages: `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
 | `stats/` | Stats storage (Cloudflare D1 / SQLite), plus a local version for tests and `npm run stats-server` |
-| `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats) |
+| `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats, scoresheet) |
+| `src/utils/scoresheet.ts` | The scoresheet's rules: dealing order, bids, points, corrections |
 | `public/` | Card images, player avatars (WebP), fonts, the logo, the app icons and manifest, and `_headers` (how long phones keep each file) |
 
 The server is authoritative: it shuffles and deals, validates every bid and card, works out who won each trick, and only sends each player their own hand. Each device proves who it is with a secret token that's never shown to anyone else, so nobody can take over someone's seat or see their cards.
@@ -244,7 +259,7 @@ The front end and the game server are hosted separately, both on free plans:
 
 Both redeploy automatically when `main` changes. In Render, set **Auto-Deploy** to **After CI checks pass** so a failing build never reaches the live game. A deploy restarts the server, which ends any game in progress, so avoid pushing mid-game. Render's free plan puts the server to sleep after 15 minutes with no traffic (an open game keeps it awake). Because the page itself comes from Cloudflare, it loads instantly and shows its own "waking up" screen while the server starts, calling `/awake` to wake it. The Render address still serves the game too, as a fallback.
 
-**Stats** are stored in a free [Cloudflare D1](https://developers.cloudflare.com/d1/) database, next to the front end. The tables are created automatically the first time a game is saved. When a game finishes, the game server sends the result to `POST /api/games` on the Pages site, signed with `STATS_SECRET` so nobody else can post results; it retries for a while if Cloudflare can't be reached. The app reads `GET /api/stats`. The family table's settings are saved the same way (`/api/settings`, also signed). Databases made before newer stats were added are upgraded automatically. To set it up once:
+**Stats** are stored in a free [Cloudflare D1](https://developers.cloudflare.com/d1/) database, next to the front end. The tables are created automatically the first time a game is saved. When a game finishes, the game server sends the result to `POST /api/games` on the Pages site, signed with `STATS_SECRET` so nobody else can post results; it retries for a while if Cloudflare can't be reached. The app reads `GET /api/stats`. The family table's settings are saved the same way (`/api/settings`, also signed). Scoresheet games come straight from someone's phone, which can't keep a secret, so `POST /api/local-games` isn't signed: it can only add or correct in-person games, never online ones, and stops at 300 a month. Databases made before newer stats were added are upgraded automatically. To set it up once:
 
 1. In Cloudflare, go to **Storage & Databases → D1** and create a database (e.g. `boa-whist-stats`).
 2. In the Pages project, go to **Settings → Bindings**, add a **D1 database** binding with the variable name `DB`, and pick that database.

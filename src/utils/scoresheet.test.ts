@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest';
+import { parseLocalGame } from '../../shared/stats';
+import {
+  bidOrder,
+  dealerOf,
+  emptySheet,
+  flipResult,
+  forbiddenFor,
+  isSheet,
+  nextBidder,
+  recordOf,
+  resultPossible,
+  runningScores,
+  saveRound,
+  scoresOf,
+  setBid,
+  startSheet,
+  winnerOf,
+  type Sheet
+} from './scoresheet';
+
+const names = ['brad', 'rowan', 'carol', 'tony'];
+const table = (draw = 0.5, target = 5): Sheet =>
+  startSheet({ ...emptySheet(), target, players: names.map((n) => ({ key: n, name: n })) }, draw);
+
+/** Plays one hand: bids by seat, then who got them. */
+function hand(sheet: Sheet, bids: number[], made: boolean[]): Sheet {
+  for (const seat of bidOrder(sheet)) sheet = setBid(sheet, seat, bids[seat]);
+  return saveRound({ ...sheet, marking: made });
+}
+
+describe('scoresheet', () => {
+  it('draws any seat as the first dealer, then moves the deal clockwise', () => {
+    expect([0, 0.3, 0.6, 0.999].map((d) => dealerOf(table(d)))).toEqual([0, 1, 2, 3]);
+    let sheet = table(0.6);
+    const dealers = [dealerOf(sheet)];
+    for (let i = 0; i < 4; i++) {
+      sheet = hand(sheet, [1, 1, 1, 1], [true, false, false, false]);
+      dealers.push(dealerOf(sheet));
+    }
+    expect(dealers).toEqual([2, 3, 0, 1, 2]);
+  });
+
+  it('takes bids from the dealer’s left, with the dealer last', () => {
+    let sheet = table(0.3); // Rowan (seat 1) deals
+    expect(bidOrder(sheet)).toEqual([2, 3, 0, 1]);
+    expect(nextBidder(sheet)).toBe(2);
+    sheet = setBid(sheet, 2, 3);
+    expect(nextBidder(sheet)).toBe(3);
+  });
+
+  it('stops the dealer making the bids add up to 7', () => {
+    let sheet = table(0); // Brad deals
+    sheet = setBid(setBid(sheet, 1, 2), 2, 1);
+    expect(forbiddenFor(sheet, 0)).toBeNull(); // Tony hasn't bid yet
+    sheet = setBid(sheet, 3, 1);
+    expect(forbiddenFor(sheet, 0)).toBe(3);
+    expect(forbiddenFor(sheet, 1)).toBeNull();
+  });
+
+  it('asks the dealer to bid again if a changed bid brings the total to 7', () => {
+    let sheet = table(0);
+    for (const [seat, bid] of [[1, 2], [2, 1], [3, 1], [0, 2]]) sheet = setBid(sheet, seat, bid);
+    expect(nextBidder(sheet)).toBeNull();
+    sheet = setBid(sheet, 1, 3);
+    expect(sheet.bids).toEqual([null, 3, 1, 1]);
+    expect(nextBidder(sheet)).toBe(0);
+  });
+
+  it('gives a point for each bid made, and lets an old result be corrected', () => {
+    let sheet = hand(table(), [2, 1, 1, 1], [true, true, false, false]);
+    sheet = hand(sheet, [2, 1, 1, 1], [true, false, false, true]);
+    expect(scoresOf(sheet)).toEqual([2, 1, 0, 1]);
+    expect(scoresOf(flipResult(sheet, 0, 1))).toEqual([2, 0, 0, 1]);
+    expect(sheet.bids).toEqual([null, null, null, null]);
+  });
+
+  it('needs a clear lead at the target to win', () => {
+    let sheet = hand(table(0, 2), [1, 1, 1, 1], [true, true, false, false]);
+    sheet = hand(sheet, [1, 1, 1, 1], [true, true, false, false]);
+    expect(winnerOf(sheet)).toBeNull(); // 2–2: play on
+    sheet = hand(sheet, [1, 1, 1, 1], [false, true, false, false]);
+    expect(winnerOf(sheet)).toBe(1);
+  });
+
+  it('matches a real family game scored on paper', () => {
+    // Columns D A C B V T; Tony dealt first. Each hand: the bids, then the running scores written down.
+    const paper: [number[], number[]][] = [
+      [[2, 1, 3, 0, 2, 0], [1, 0, 1, 0, 0, 1]],
+      [[0, 3, 2, 1, 0, 2], [2, 0, 2, 0, 1, 1]],
+      [[0, 1, 1, 1, 1, 2], [2, 0, 3, 0, 2, 1]],
+      [[1, 2, 3, 1, 1, 0], [3, 1, 4, 1, 2, 2]],
+      [[1, 1, 2, 4, 2, 1], [3, 1, 4, 1, 3, 3]],
+      [[1, 1, 3, 0, 1, 0], [4, 2, 4, 2, 3, 3]],
+      [[1, 1, 3, 1, 1, 1], [4, 3, 5, 3, 3, 3]]
+    ];
+    const initials = ['D', 'A', 'C', 'B', 'V', 'T'];
+    let sheet = startSheet({ ...emptySheet(), players: initials.map((n) => ({ key: n, name: n })) }, 0.99);
+    const dealers: string[] = [];
+    let before = initials.map(() => 0);
+    for (const [bids, after] of paper) {
+      expect(winnerOf(sheet)).toBeNull();
+      dealers.push(initials[dealerOf(sheet)]);
+      const made = after.map((score, seat) => score > before[seat]);
+      expect(resultPossible(bids, made)).toBe(true);
+      sheet = hand(sheet, bids, made);
+      before = after;
+    }
+    expect(dealers.join('')).toBe('TDACBVT');
+    expect(runningScores(sheet)).toEqual(paper.map(([, scores]) => scores));
+    expect(initials[winnerOf(sheet)!]).toBe('C');
+  });
+
+  it('spots results that can’t have happened', () => {
+    expect(resultPossible([2, 1, 1, 1], [true, true, true, true])).toBe(false); // only 5 tricks
+    expect(resultPossible([4, 4, 0], [true, true, false])).toBe(false); // 8 tricks
+    expect(resultPossible([4, 2, 0, 0], [true, true, false, false])).toBe(false); // 1 trick left, two missed zeros
+    expect(resultPossible([2, 1, 1, 1], [true, true, false, false])).toBe(true);
+    expect(resultPossible([2, 1, 1, 1], [false, false, false, false])).toBe(true);
+  });
+
+  it('turns a finished game into a stats record tagged as played in person', () => {
+    let sheet = startSheet({ ...emptySheet(), target: 2, players: [...table().players.slice(0, 3), { key: 'guest:sam', name: 'Sam' }] }, 0, 'game-1');
+    expect(recordOf(sheet, 1)).toBeNull();
+    for (const seat of bidOrder(sheet)) sheet = setBid(sheet, seat, [4, 0, 1, 1][seat]);
+    sheet = saveRound({ ...sheet, marking: [true, false, false, true] });
+    sheet = hand(sheet, [2, 1, 1, 1], [true, false, false, false]);
+    const now = Date.now();
+    const record = recordOf(sheet, now)!;
+    expect(record).toMatchObject({ id: 'game-1', kind: 'local', rounds: 2, winningScore: 2, winnerKey: 'brad' });
+    expect(record.players[0]).toMatchObject({ key: 'brad', place: 1, score: 2, bidTotal: 6, highBids: 1, bidCounts: [0, 0, 1, 0, 1, 0, 0, 0] });
+    expect(record.players[1]).toMatchObject({ place: 3, zeroBids: 1, zeroBidsMade: 0 });
+    expect(record.players[3]).toMatchObject({ kind: 'guest', name: 'Sam', place: 2 });
+    expect(parseLocalGame(record, now)).toEqual(record); // the stats API accepts it as it is
+  });
+
+  it('only accepts a sound sheet back from storage', () => {
+    expect(isSheet(emptySheet())).toBe(true);
+    expect(isSheet(JSON.parse(JSON.stringify(hand(table(), [2, 1, 1, 1], [true, true, false, false]))))).toBe(true);
+    for (const bad of [null, {}, { ...table(), bids: [1] }, { ...table(), firstDealer: 9 }, { ...table(), rounds: [{}] }]) {
+      expect(isSheet(bad)).toBe(false);
+    }
+  });
+});

@@ -5,6 +5,7 @@
   import { AvatarChoice } from '../../shared/types';
   import { getAvatarData } from '../avatarData';
   import { serverUrl, socket } from '../socket';
+  import { openScoresheet } from '../utils/scoresheetPage';
 
   /** True after a refresh/reconnect mid-session: the server is awake, we're just catching up. */
   export let reconnecting = false;
@@ -94,6 +95,7 @@
         <p class="hint">The game server naps when nobody's playing and can take up to a minute to wake. Nearly there!</p>
       {/if}
     {/if}
+    <button class="cards" type="button" on:click={openScoresheet}>Playing with real cards? Open the scoresheet</button>
   {/if}
 </main>
 
@@ -178,6 +180,17 @@
     margin: -0.5rem 0 0;
     max-width: 36ch;
     color: var(--on-felt-muted);
+    animation: fade-in 500ms ease-out both;
+  }
+  .cards {
+    min-height: 44px;
+    border: 0;
+    background: none;
+    color: var(--ice);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
     animation: fade-in 500ms ease-out both;
   }
   @keyframes spin {

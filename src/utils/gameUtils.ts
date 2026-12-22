@@ -108,7 +108,10 @@ export function sortHand(hand: OwnedCard[]): OwnedCard[] {
  * never exactly 7 (the last bidder can't make it 7), so it's always over or under.
  */
 export function bidBalanceLabel(players: Player[]): string {
-  const total = totalBids(players);
+  return bidBalanceText(totalBids(players));
+}
+
+export function bidBalanceText(total: number): string {
   const diff = total - TRICKS_PER_ROUND;
   const base = `Bids ${total}/${TRICKS_PER_ROUND}`;
   return diff === 0 ? base : `${base} · ${Math.abs(diff)} ${diff > 0 ? 'over' : 'under'}`;

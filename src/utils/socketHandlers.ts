@@ -26,7 +26,7 @@ let joinRequested = false;
 /** Re-joins the room (refreshes this socket's membership) and asks for the latest state. */
 export function rejoinRoom() {
   const currentRoomId = get(roomId);
-  if (!currentRoomId) return;
+  if (!currentRoomId || !socket.connected) return; // connecting joins the room anyway
   socket.emit('join_lobby', { roomId: currentRoomId, token: playerToken });
 }
 
