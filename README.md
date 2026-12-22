@@ -11,10 +11,10 @@
 
 Boa-Whist is a trick-taking card game for 2–7 players. Everyone is dealt 7 cards, guesses how many tricks they'll win, and then tries to win **exactly** that many: no more, no fewer. Hearts are always trumps. Hit your bid and you score a point. First to the target score wins.
 
-Each player uses their own phone. Open the link, pick your face, and the server deals the cards, checks every move and keeps score.
+Each player uses their own phone. Open the link and you drop in at the table; the server deals the cards, checks every move and keeps score.
 
 <p align="center">
-  <img src="docs/screenshots/lobby.png" alt="Lobby: choosing who's playing" width="200" />
+  <img src="docs/screenshots/lobby.png" alt="Lobby: everyone waiting round the table" width="200" />
   <img src="docs/screenshots/bidding.png" alt="Bidding: how many tricks will you win?" width="200" />
   <img src="docs/screenshots/trick.png" alt="Playing a trick" width="200" />
   <img src="docs/screenshots/round-scores.png" alt="Round scores" width="200" />
@@ -26,10 +26,10 @@ Each player uses their own phone. Open the link, pick your face, and the server 
 
 1. Everyone opens **https://hardman-boa-whist.pages.dev/** on their own phone or computer. If nobody has played for a while, the game server takes up to a minute to wake up; you'll see the logo with the family's faces circling it until it's ready.
 2. Tap the logo to get past the intro.
-3. Tap your picture on the **Who's playing?** screen. You'll see a **You** badge on your own seat and an **In** badge on everyone else who has joined. Tap your picture again to give up the seat.
-4. When at least two people are seated, anyone with a seat can press **Start game with N players**. There's a 3-second countdown, and anyone can cancel it. It's also cancelled automatically if someone joins, leaves or drops their connection.
+3. The first time, tap who you are. Your device remembers you, so from then on your character **drops in at the table by itself**, on everyone's screen. Tap your character to make it jump.
+4. When at least two people are there, anyone can press **Play**. There's a 3-second countdown, and anyone can cancel it. It's also cancelled automatically if someone joins, leaves or drops their connection. On your own, **Play** starts a [practice game](#practice) instead.
 
-**Visitors** who aren't in the family pictures tap **Visiting? Join as a guest** and type their name (up to 16 letters, and not a family member's or a computer player's name). They get a picture made from their initials and play like anyone else. Tap ✕ on your name to give up a guest seat.
+Not in the list? Tap **I'm not here** to [make a profile](#profiles), or **Just visiting** to play as a guest: type your name (up to 16 letters, and not a family member's or a computer player's) and you get a picture made from your initials. A guest's name is only for that visit; next time the device goes back to its usual owner.
 
 > Everyone joins the same table, so there's no room code to share. If you arrive while a game is under way, you **watch it live** (everyone's cards stay hidden) and join the table automatically when it finishes.
 
@@ -84,16 +84,29 @@ When the game ends you can start a rematch with the same players, or tap **See e
 | Scoring | 1 point for hitting your bid exactly |
 | Winning | First to the target score (1–5, default 5), with a clear lead |
 
+## Profiles
+
+Tap your name at the top of the lobby to:
+
+- **take or choose a photo.** Drag and zoom until your face fills the outline, and it's cut out to go on your character. It then shows everywhere: the table, the scores, the stats and the scoresheet.
+- **change your name** (profiles you've made; the original eight keep theirs).
+- **sit out**, so you're not dealt in. Press **Join the table** to come back.
+- **switch person**, if someone else is using the device.
+- **delete your profile.** Games you played stay in the stats under your name.
+
+Making a profile or changing a photo needs the **family passcode**, once on each device. On a new phone or tablet, enter it and pick yourself: your profile is there already. Everyone with a profile gets their own stats, head-to-heads and badges; anyone from the original eight keeps all theirs.
+
+Photos are cut out and shrunk on your device, and only the small cut-out is stored. The list of profiles can't be seen without the passcode. The photos themselves have long random addresses that only people at the table are given.
+
 ## Settings
 
 Tap **Settings** in the lobby, or ⚙️ during a game.
 
 - **Points to win** (1–5): set in the lobby before the game starts.
 - **Game pace** (Relaxed, Normal, Quick): how long the table pauses between tricks and rounds. Applies to everyone.
-- **Computer player difficulty** (in **Computer players**).
-
-The family table remembers its points to win, pace and computer difficulty (saved with the stats), so they're still set next time, even after the server has restarted or gone to sleep.
 - **Text size**, **sound effects volume**, **music volume**, **flash the screen edge when it's my turn** and **keep the screen on during games**: these only apply to your own device.
+
+The family table remembers its points to win and pace (saved with the stats), so they're still set next time, even after the server has restarted or gone to sleep.
 
 The 📊 button during a game shows the full scoreboard.
 
@@ -113,11 +126,11 @@ The game can sit on your home screen like an app and open full screen, with no b
 
 Tap **Stats** in the lobby, or **See everyone's stats** after a game.
 
-- **Family:** each family member's wins, games and win rate, the bid they make most often ("Usually bids 1"), and any **badges** they've earned. Tap someone to see what their badges mean. Every finished game with two or more people counts, with or without computer players.
+- **Family:** each family member's wins, games and win rate, the bid they make most often ("Usually bids 1"), and any **badges** they've earned. Tap someone to see what their badges mean. Every finished online game counts.
 - **Rivals:** head-to-head records: for each pair of family members, who finished higher in the games they both played.
 - Family and Rivals each switch between **Online** and **In person** (games scored on the [scoresheet](#scoresheet-for-real-cards)).
-- **Practice:** the same as Family, for games played alone against the computer (online or offline), kept separate so practice doesn't inflate anyone's record.
-- **Recent:** the last 20 finished games: when, who won, and everyone's final score. Guests appear here by name, but don't get stats of their own.
+- **Practice:** games played alone against computer players, kept completely separate so practice never changes anyone's family record. It has its own wins, badges and list of latest games.
+- **Recent:** the last 20 finished games with other people: when, who won, and everyone's final score. Guests appear here by name, but don't get stats of their own.
 
 **Badges** only show the habits someone actually has:
 
@@ -141,37 +154,30 @@ If a player loses connection mid-game, their seat is marked **Away**. The table 
 
 In the lobby, a seat is released if its player has been gone for 30 seconds. If **everyone** leaves a game, it ends after 3 minutes so the table is free again for the next people to arrive.
 
-## Practise with computer players
+## Practice
 
-Computer players show up as **Player 2**, **Player 3** and so on, each with a robot picture in its own colour instead of a family face. They follow the same rules as everyone else, and the server checks every move they make.
+On your own at the table? Press **Play**, choose **how many computers** (1–6), how good they are and the points to win, and you're dealt in. Your choices are remembered for next time. If other people are at the table but you'd rather practice, tap **Practice instead**.
 
-- **Adding them:** tap **Computer players** in the lobby, then **+ Add**. Tap ✕ on a computer player to remove it.
-- **Playing on your own:** if you're the only person seated when the game starts, it automatically moves to a private table, so the family lobby stays free for everyone else. Your face shows **Practising** in the family lobby. If you leave mid-game, the computer players wait for you to come back. **Back to lobby** returns you to the family lobby with the same computer players.
-- **Playing with family:** with two or more people seated, computer players simply fill the empty seats at the family table.
-- **Difficulty** applies to all the computer players at the table:
-  - **Easy** plays by rules of thumb and sometimes misjudges a bid or plays a loose card.
-  - **Medium** looks ahead a little before each bid and card.
-  - **Hard** imagines hundreds of ways the hidden cards could be dealt, plays each one out (expecting sharp opponents), and picks whatever most often lands exactly on its bid. It reads the bids already made and expects the table to add up to about 7. Once its own bid is out of reach, it plays to make you miss yours, for example sliding a trick onto someone who bid 0.
-
-Computer players don't cheat: they only know their own hand and what has been played in front of everyone.
-
-## Play offline (no signal needed)
-
-You can play the computer with no internet at all, for example on the Underground.
+Practice games run on your own device, so they **need no signal**: they work on the Underground.
 
 1. **Open the game once while you have signal.** It saves itself to your device (about 3 MB) and says so. After that it opens with no signal, any time. Installing it as an app is a good idea, and on an iPhone or iPad it's the reliable way: Safari can clear the saved copy if you don't open the game for about a week. The installed app keeps its own copy, so open it once with signal after installing.
-2. **Tap Play offline**: in the lobby, or on the screen you get when there's no connection.
-3. Pick your face, choose the computer players and settings, and start. It's the same game with the same computer players.
+2. With no connection you get a **Practice** button instead of the table.
 
-The game is saved after every move, so you can lock your phone, switch apps or close it and choose **Carry on your offline game** later. It also stands still while it's off screen. Finished games go into your **Practice** stats, waiting on the device until you're back online.
+The game is saved after every move, so you can lock your phone, switch apps or close it and **carry on** later. It also stands still while it's off screen. Finished games go into your **Practice** stats, waiting on the device until you're back online.
 
-It's one person against the computer: playing with other people needs a connection. A game started online can't be carried on offline, so if you're about to lose signal, start with **Play offline** (it works just as well with signal).
+Computer players only appear in practice, never at the family table. They show up as **Player 2**, **Player 3** and so on, each a robot in its own colour. They follow the same rules as everyone else:
+
+- **Easy** plays by rules of thumb and sometimes misjudges a bid or plays a loose card.
+- **Medium** looks ahead a little before each bid and card.
+- **Hard** imagines hundreds of ways the hidden cards could be dealt, plays each one out (expecting sharp opponents), and picks whatever most often lands exactly on its bid. It reads the bids already made and expects the table to add up to about 7. Once its own bid is out of reach, it plays to make you miss yours, for example sliding a trick onto someone who bid 0.
+
+They don't cheat: they only know their own hand and what has been played in front of everyone.
 
 When there's a new version, the app updates itself the next time you open it with signal, never in the middle of an online game.
 
 ## Scoresheet for real cards
 
-Playing in person? Tap **Scoresheet** in the lobby (or on the "waking up" screen: it doesn't need the game server, or any signal once the app is [saved to your device](#play-offline-no-signal-needed)) and one person keeps score.
+Playing in person? Tap **Scoresheet** in the lobby (or on the "waking up" screen: it doesn't need the game server, or any signal once the app is [saved to your device](#practice)) and one person keeps score.
 
 1. **Seat everyone.** Tap yourself, then everyone clockwise. Add visitors by name, and tap two seats on the table to swap them. Choose the points to win.
 2. **Draw the first dealer.** It's picked at random, and the deal then moves one seat clockwise after every hand.
@@ -222,6 +228,8 @@ Then open http://localhost:3000.
 npm run stats-server
 ```
 
+This also stores profiles; the family passcode is `family` unless you set `FAMILY_PASSCODE`.
+
 Then start the game server pointing at it:
 
 ```bash
@@ -234,7 +242,7 @@ STATS_URL=http://localhost:8788 STATS_SECRET=local-stats-secret npm run start-se
 npm test
 ```
 
-This runs the rule tests (bidding, tricks, scoring), the server tests (a real server with real connections: joining, watching, taking over a seat, guests, private games, abandoned games, finished games reaching the stats, and that nobody can act at a table they're not at), the stats tests (storage, totals, streaks, sliders and the other badges, head-to-head, saved table settings, upgrading an older database, and that only the game server can record online family results) the offline tests (whole games, closing the app after every move and carrying on) and the computer-player tests. `npm run typecheck` checks the types. GitHub Actions runs both on every push.
+This runs the rule tests (bidding, tricks, scoring), the server tests (a real server with real connections: joining, watching, taking over a seat, guests, profiles, private games, abandoned games, finished games reaching the stats, and that nobody can act at a table they're not at), the stats tests (storage, totals, streaks, sliders and the other badges, head-to-head, saved table settings, upgrading an older database, and that only the game server can record online family results), the profile tests (the passcode, photos, names), the offline tests (whole games, closing the app after every move and carrying on) and the computer-player tests. `npm run typecheck` checks the types. GitHub Actions runs both on every push.
 
 ### Project layout
 
@@ -254,10 +262,12 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `server/bot/` | Computer players: what each one may see, the Easy/Medium/Hard strategies, and the Monte Carlo search |
 | `shared/types.ts` | Types shared by the client and server |
 | `shared/stats.ts` | The finished-game record and the stats the app shows |
-| `functions/api/` | The stats API, run by Cloudflare Pages: `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet and offline play), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
-| `stats/` | Stats storage (Cloudflare D1 / SQLite), plus a local version for tests and `npm run stats-server` |
+| `functions/api/` | The stats and profiles API, run by Cloudflare Pages: `/api/profiles` (needs the family passcode), `GET /api/pictures/<id>`, `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet and offline play), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
+| `stats/` | Stats and profile storage (Cloudflare D1 / SQLite), plus a local version for tests and `npm run stats-server` |
 | `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats, scoresheet) |
-| `src/offline/` | Offline play: runs the code in `server/` on the device itself, in a background worker, and saves the game |
+| `src/components/Plaza.svelte` | The lobby's waiting area, where everyone drops in |
+| `src/utils/me.ts`, `src/utils/profiles.ts` | Who this device belongs to, and everyone's names and photos |
+| `src/offline/` | Practice games: runs the code in `server/` on the device itself, in a background worker, and saves the game |
 | `src/socket.ts` | The app's connection: the game server, or the offline game |
 | `pwa/` | The service worker that keeps a copy of the app on the device, and the build step that lists its files |
 | `src/utils/scoresheet.ts` | The scoresheet's rules: dealing order, bids, points, corrections |
@@ -271,7 +281,7 @@ The front end and the game server are hosted separately, both on free plans:
 
 | Part | Where | Settings |
 | --- | --- | --- |
-| Front end (the page you open) and stats | [Cloudflare Pages](https://pages.cloudflare.com/): `hardman-boa-whist.pages.dev` | Build command `npm run build`, output `dist`, build variable `VITE_SOCKET_URL=https://hardman-boa-whist.onrender.com`. Stats: a D1 database bound as `DB`, and the secret `STATS_SECRET` |
+| Front end (the page you open) and stats | [Cloudflare Pages](https://pages.cloudflare.com/): `hardman-boa-whist.pages.dev` | Build command `npm run build`, output `dist`, build variable `VITE_SOCKET_URL=https://hardman-boa-whist.onrender.com`. Stats: a D1 database bound as `DB`, and the secret `STATS_SECRET`. Profiles: the secret `FAMILY_PASSCODE` |
 | Game server | [Render](https://render.com/) web service: `hardman-boa-whist.onrender.com` | Installs dependencies and runs `npm run build`, start `npm run start-server`, `CORS_ORIGIN=https://hardman-boa-whist.pages.dev` (comma-separated; `https://*.hardman-boa-whist.pages.dev` also allows preview builds), `STATS_URL=https://hardman-boa-whist.pages.dev`, `STATS_SECRET` (the same value as on Cloudflare), health check path `/health` |
 
 Both redeploy automatically when `main` changes. In Render, set **Auto-Deploy** to **After CI checks pass** so a failing build never reaches the live game. A deploy restarts the server, which ends any game in progress, so avoid pushing mid-game. Render's free plan puts the server to sleep after 15 minutes with no traffic (an open game keeps it awake). Because the page itself comes from Cloudflare, it loads instantly and shows its own "waking up" screen while the server starts, calling `/awake` to wake it. The Render address still serves the game too, as a fallback.
@@ -285,3 +295,5 @@ Both redeploy automatically when `main` changes. In Render, set **Auto-Deploy** 
 5. Redeploy the Pages project so the binding and secret take effect.
 
 Without these, the game works as normal and the Stats screen says stats aren't available.
+
+**Profiles** use the same database. To switch them on, add one more secret to the Pages project, `FAMILY_PASSCODE`, set to a word or phrase the family will remember (capitals don't matter), then redeploy. Change it any time to lock out devices that know the old one: they'll be asked again the next time someone edits a profile. After 30 wrong guesses it stops checking for 15 minutes. Without it, everything else works and making a profile says it isn't switched on yet.

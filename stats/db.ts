@@ -190,7 +190,7 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
   // Streaks, bid counts, head-to-head and fair shares need everyone's results game by game, in order.
   const results = await db
     .prepare(
-      `SELECT p.game_id, p.player_key, p.kind AS player_kind, g.kind, p.place, p.bid_counts,
+      `SELECT p.game_id, p.player_key, p.name, p.kind AS player_kind, g.kind, p.place, p.bid_counts,
          p.sliders, p.early_rounds, p.last_hearts, p.high_bids, p.zero_bids
        FROM game_players p JOIN games g ON g.id = p.game_id
        ORDER BY g.ended_at ASC, p.game_id`
@@ -206,12 +206,14 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
     gameTotals.set(row.game_id, game);
   }
 
+  const names = new Map<string, string>();
   const streaks = new Map<string, { best: number; current: number }>();
   const bidCounts = new Map<string, number[]>();
   const expected = new Map<string, Record<ComparedStat, number>>();
   const rivalGames = { family: new Map<string, Rival[]>(), local: new Map<string, Rival[]>() };
   for (const row of results.results) {
     if (row.player_kind !== 'family') continue;
+    names.set(row.player_key, row.name); // oldest first, so the latest name wins
     const id = `${row.player_key}|${row.kind}`;
     const s = streaks.get(id) ?? { best: 0, current: 0 };
     s.current = row.place === 1 ? s.current + 1 : 0;
@@ -239,7 +241,7 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
 
   const people = new Map<string, PersonSummary>();
   for (const row of totals.results) {
-    const person = people.get(row.player_key) ?? { key: row.player_key, family: null, practice: null, local: null };
+    const person = people.get(row.player_key) ?? { key: row.player_key, name: names.get(row.player_key) ?? row.player_key, family: null, practice: null, local: null };
     const streak = streaks.get(`${row.player_key}|${row.kind}`) ?? { best: 0, current: 0 };
     const stats: PersonStats = {
       games: Number(row.games),
@@ -263,12 +265,22 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
     people.set(row.player_key, person);
   }
 
+  return {
+    people: [...people.values()],
+    recent: await readRecent(db, 'family', recentLimit),
+    recentPractice: await readRecent(db, 'practice', recentLimit),
+    headToHead
+  };
+}
+
+/** The latest games: with other people (online or in person), or alone against the computer. */
+async function readRecent(db: D1Like, which: 'family' | 'practice', limit: number): Promise<RecentGame[]> {
   const games = await db
     .prepare(
       `SELECT id, ended_at, kind, rounds, winning_score, bot_difficulty, winner_key
-       FROM games ORDER BY ended_at DESC LIMIT ?`
+       FROM games WHERE kind ${which === 'practice' ? '=' : '<>'} 'practice' ORDER BY ended_at DESC LIMIT ?`
     )
-    .bind(recentLimit)
+    .bind(limit)
     .all<{ id: string; ended_at: number; kind: GameKind; rounds: number; winning_score: number; bot_difficulty: RecentGame['botDifficulty']; winner_key: string }>();
   const recent: RecentGame[] = games.results.map((g) => ({
     id: g.id,
@@ -295,11 +307,12 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
     }
   }
 
-  return { people: [...people.values()], recent, headToHead };
+  return recent;
 }
 
 type ResultRow = {
   game_id: string;
+  name: string;
   player_key: string;
   player_kind: string;
   kind: GameKind;

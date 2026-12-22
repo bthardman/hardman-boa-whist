@@ -47,6 +47,8 @@ export type Ctx = {
   io: Server;
   rooms: RoomManager;
   timings: Timings;
+  /** Computer players allowed? Only when playing alone, which happens on the person's own device. */
+  computers: boolean;
   /** The public id for a device's secret token (see publicId.ts; offline play has only one device). */
   publicIdFor(token: string): string;
   /** Every card played this round, per room: public, used by computer players to remember the play. */
@@ -82,6 +84,7 @@ export function createContext(io: Server, publicIdFor: Ctx['publicIdFor'], timin
     io,
     rooms: new RoomManager(),
     timings: { ...DEFAULT_TIMINGS, ...overrides },
+    computers: false,
     publicIdFor,
     roundLogs: new Map(),
     startTimers: new Map(),

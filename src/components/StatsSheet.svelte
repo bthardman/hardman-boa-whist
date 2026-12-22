@@ -1,12 +1,12 @@
 <script lang="ts">
   // Everyone's stats (family games and practice kept apart) and the recent games.
   import { createEventDispatcher, onMount } from 'svelte';
-  import { BADGE_MIN_ROUNDS, badgesFor, usualBid, type BadgeId, type GameKind, type PersonStats, type RecentGame, type StatsResponse } from '../../shared/stats';
-  import { AvatarChoice } from '../../shared/types';
-  import { familyName } from '../../shared/players';
-  import { getAvatarData } from '../avatarData';
-  import { botAvatarUrl, guestAvatarUrl } from '../avatarUtils';
+  import { BADGE_MIN_ROUNDS, badgesFor, usualBid, type BadgeId, type GameKind, type PersonStats, type StatsResponse } from '../../shared/stats';
+  import { pictureForKey } from '../avatarUtils';
+  import { profiles } from '../utils/profiles';
+  import { profileIdOf } from '../../shared/players';
   import { fetchStats } from '../utils/statsApi';
+  import RecentGames from './RecentGames.svelte';
   import Icon from './ui/Icon.svelte';
 
   const dispatch = createEventDispatcher<{ close: void }>();
@@ -31,7 +31,8 @@
     highCaller: '📈',
     zeroCaller: '0️⃣'
   };
-  let tab: Tab = 'family';
+  /** Which tab to open on. */
+  export let tab: Tab = 'family';
   let data: StatsResponse | null = null;
   let failed = false;
   let expanded: string | null = null;
@@ -44,15 +45,10 @@
     }
   });
 
-  const faces = new Set<string>(Object.values(AvatarChoice));
-  const isFace = (key: string): key is AvatarChoice => faces.has(key) && key !== AvatarChoice.UNDEFINED;
-  const personName = (key: string) => (isFace(key) ? familyName(key) : key);
-  const personPicture = (key: string) => (isFace(key) ? getAvatarData(key).avatar1 : '');
-  function picture(p: RecentGame['players'][number]): string {
-    if (p.kind === 'bot') return botAvatarUrl(p.name);
-    if (p.kind === 'guest') return guestAvatarUrl(p.name);
-    return personPicture(p.key);
-  }
+  /** Their name now if we know it, otherwise the one they last played under. */
+  $: personName = (key: string) =>
+    $profiles.find((p) => p.id === (profileIdOf(key) ?? key))?.name ?? data?.people.find((p) => p.key === key)?.name ?? key;
+  $: personPicture = (key: string) => pictureForKey(key, personName(key), $profiles);
 
   const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '–');
   const winRate = (s: PersonStats) => (s.games ? s.wins / s.games : 0);
@@ -70,10 +66,6 @@
   $: rivals = (data?.headToHead ?? [])
     .filter((r) => r.kind === where)
     .sort((x, y) => y.aWins + y.bWins + y.ties - (x.aWins + x.bWins + x.ties) || personName(x.a).localeCompare(personName(y.a)));
-
-  const when = (ms: number) =>
-    new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-  const difficultyLabel = { easy: 'Easy', medium: 'Medium', hard: 'Hard' } as const;
 
   function close() {
     dispatch('close');
@@ -117,30 +109,7 @@
       {#if !data.recent.length}
         <p class="note">No games yet. Finish a game and it'll appear here.</p>
       {:else}
-        <ol class="games">
-          {#each data.recent as game (game.id)}
-            {@const winner = game.players.find((p) => p.place === 1)}
-            <li>
-              <div class="game-head">
-                <span class="when">{when(game.endedAt)}</span>
-                {#if game.kind === 'practice'}<span class="tag">Practice</span>{/if}
-                {#if game.kind === 'local'}<span class="tag local">In person</span>{/if}
-                {#if game.botDifficulty}<span class="tag">{difficultyLabel[game.botDifficulty]} computer</span>{/if}
-              </div>
-              {#if winner}
-                <p class="winner"><Icon name="trophy" size={16} /> <strong>{winner.name}</strong> won · first to {game.winningScore} · {game.rounds} {game.rounds === 1 ? 'round' : 'rounds'}</p>
-              {/if}
-              <ul class="scores">
-                {#each game.players as p}
-                  <li class:first={p.place === 1}>
-                    {#if picture(p)}<img src={picture(p)} alt="" />{/if}
-                    {p.name} <span class="num">{p.score}</span>
-                  </li>
-                {/each}
-              </ul>
-            </li>
-          {/each}
-        </ol>
+        <RecentGames games={data.recent} />
       {/if}
     {:else if tab === 'rivals'}
       {#if !rivals.length}
@@ -166,7 +135,7 @@
       {/if}
     {:else if !rows.length}
       <p class="note">
-        {tab === 'practice' ? 'No practice games yet. Play on your own against the computer and they show up here.' : where === 'local' ? 'No in-person games yet. Playing with real cards? Keep score on the Scoresheet and finished games show up here.' : 'No online family games yet. Finish a game and it shows up here.'}
+        {tab === 'practice' ? 'No practice games yet. Press Play when you’re on your own at the table.' : where === 'local' ? 'No in-person games yet. Playing with real cards? Keep score on the Scoresheet and finished games show up here.' : 'No online family games yet. Finish a game and it shows up here.'}
       </p>
     {:else}
       <ol class="people">
@@ -210,11 +179,22 @@
           </li>
         {/each}
       </ol>
+      {#if tab === 'practice' && data.recentPractice?.length}
+        <h4>Latest practice games</h4>
+        <RecentGames games={data.recentPractice} />
+      {/if}
     {/if}
   </div>
 </div>
 
 <style>
+  h4 {
+    margin: 1.1rem 0 0.5rem;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.25rem;
+    line-height: 1;
+  }
   .stats {
     width: min(100%, 520px);
   }
@@ -287,24 +267,18 @@
     color: var(--ink);
     background: white;
   }
-  .tag.local {
-    background: #d9f1fb;
-    color: #0f5876;
-  }
   .note {
     margin: 0.5rem 0;
     color: var(--ink-soft);
   }
-  .people,
-  .games {
+  .people {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
     gap: 6px;
   }
-  .people > li,
-  .games > li {
+  .people > li {
     border-radius: 12px;
     background: white;
     box-shadow: inset 0 0 0 1px var(--paper-line);
@@ -453,60 +427,5 @@
     .side img {
       display: none;
     }
-  }
-  .games > li {
-    padding: 0.6rem 0.8rem;
-  }
-  .game-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .when {
-    font-weight: 700;
-  }
-  .tag {
-    padding: 0.05rem 0.5rem;
-    border-radius: 999px;
-    background: var(--paper-line);
-    color: var(--ink-soft);
-    font-size: 0.8rem;
-    font-weight: 700;
-  }
-  .winner {
-    margin: 0.3rem 0;
-    color: var(--ink-soft);
-  }
-  .winner :global(svg) {
-    vertical-align: -2px;
-    color: #a87800;
-  }
-  .winner strong {
-    color: var(--ink);
-  }
-  .scores {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.3rem 0.8rem;
-  }
-  .scores li {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    color: var(--ink-soft);
-  }
-  .scores li.first {
-    color: var(--ink);
-    font-weight: 700;
-  }
-  .scores img {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    object-fit: cover;
   }
 </style>

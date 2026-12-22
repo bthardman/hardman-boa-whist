@@ -43,6 +43,10 @@ export type Player = {
   botName?: string;
   /** A visitor playing under the name they typed (no family face). */
   guestName?: string;
+  /** Someone with a profile they made themselves (instead of one of the built-in family faces). */
+  profile?: { id: string; name: string };
+  /** Their own photo, if they've added one: an id for /api/pictures/<id>. */
+  picture?: string;
 };
 
 export type State = 'lobby' | 'bidding' | 'tricks' | 'round_end' | 'winner';
@@ -78,8 +82,6 @@ export type GameState = {
   botDifficulty?: BotDifficulty;
   /** Tricks completed this round, in order (public: everyone saw them played). */
   completedTricks?: { winnerId: string; cards: OwnedCard[] }[];
-  /** Family table only: faces busy in a private game against computer players. */
-  practising?: AvatarChoice[];
   gameId?: number; // bumped on every new game/reset so stale server timers can be ignored
   roundEndsAt?: number; // epoch ms when the round summary auto-advances
   /** Set while the lobby is counting down to the first deal. */

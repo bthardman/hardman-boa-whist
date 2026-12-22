@@ -1,6 +1,7 @@
 // Game records and stats, shared by the game server (which reports finished games), the stats
 // API on Cloudflare Pages (which stores them in D1) and the app (which shows them).
-import { AvatarChoice, type BotDifficulty, type GameSpeed } from './types.ts';
+import type { BotDifficulty, GameSpeed } from './types.ts';
+import { isFamilyFace, profileIdOf } from './players.ts';
 
 /**
  * 'family': two or more people online (computer players allowed). 'practice': one person against the
@@ -11,7 +12,7 @@ export type RecordPlayerKind = 'family' | 'guest' | 'bot';
 
 export type GameRecordPlayer = {
   seat: number;
-  /** Who this is across games: the family face (e.g. 'brad'), 'guest:<name>' or 'bot:<name>'. */
+  /** Who this is across games: the family face (e.g. 'brad'), 'profile:<id>', 'guest:<name>' or 'bot:<name>'. */
   key: string;
   kind: RecordPlayerKind;
   /** The name shown at the time. */
@@ -73,7 +74,8 @@ export type PersonStats = {
   expected: Record<ComparedStat, number>;
 };
 
-export type PersonSummary = { key: string } & Record<GameKind, PersonStats | null>;
+/** `name` is the one they played under most recently. */
+export type PersonSummary = { key: string; name: string } & Record<GameKind, PersonStats | null>;
 
 export type RecentGame = {
   id: string;
@@ -89,7 +91,8 @@ export type RecentGame = {
 /** Two family members' record against each other, online or in person (higher place wins). */
 export type HeadToHead = { kind: 'family' | 'local'; a: string; b: string; aWins: number; bWins: number; ties: number };
 
-export type StatsResponse = { people: PersonSummary[]; recent: RecentGame[]; headToHead: HeadToHead[] };
+/** `recent`: games with other people. `recentPractice`: ones played alone against the computer. */
+export type StatsResponse = { people: PersonSummary[]; recent: RecentGame[]; recentPractice: RecentGame[]; headToHead: HeadToHead[] };
 
 /** Bids run from 0 to the hand size. */
 export const BID_SLOTS = 8;
@@ -227,8 +230,7 @@ export function parseDeviceGame(body: unknown, now: number): GameRecord | null {
   const people = game.players.filter((p) => p.kind !== 'bot').length;
   const rightTable = game.kind === 'local' ? people === game.players.length && !game.botDifficulty : people === 1 && !!game.botDifficulty;
   if (!rightTable) return null;
-  const faces = new Set<string>(Object.values(AvatarChoice).filter((a) => a !== AvatarChoice.UNDEFINED));
-  const known = game.players.every((p) => (p.kind === 'family' ? faces.has(p.key) : p.key.startsWith(`${p.kind}:`)));
+  const known = game.players.every((p) => (p.kind === 'family' ? isFamilyFace(p.key) || !!profileIdOf(p.key) : p.key.startsWith(`${p.kind}:`)));
   const keys = new Set(game.players.map((p) => p.key));
   return known && keys.size === game.players.length && keys.has(game.winnerKey) ? game : null;
 }

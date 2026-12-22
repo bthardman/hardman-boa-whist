@@ -8,12 +8,14 @@ import { createContext, type SocketData, type Timings } from '../../server/conte
 import { pauseGames, resumeGame } from '../../server/flow.ts';
 import { registerSocketHandlers } from '../../server/handlers.ts';
 import { addBot } from '../../server/tables.ts';
-import { ME, type SavedOffline } from './saved.ts';
+import { ME, type SavedOffline, type SoloSetup } from './saved.ts';
 
-const STARTING_BOTS = 3;
+const DEFAULT_SETUP: SoloSetup = { computers: 3, difficulty: 'medium', winningScore: 5, gameSpeed: 'normal' };
 
 export type OfflineEngineOptions = {
   saved?: SavedOffline | null;
+  /** For a new game: who to play against, and how. */
+  setup?: SoloSetup;
   /** An event for the app, exactly as the online server would send it. */
   send: (event: string, data: unknown) => void;
   /** Called after every change with everything needed to carry on later (as JSON). */
@@ -31,7 +33,7 @@ export type OfflineEngine = {
   resume(): void;
 };
 
-export function createOfflineEngine({ saved, send, save, finished, timings }: OfflineEngineOptions): OfflineEngine {
+export function createOfflineEngine({ saved, setup = DEFAULT_SETUP, send, save, finished, timings }: OfflineEngineOptions): OfflineEngine {
   const handlers = new Map<string, (data: unknown) => void>();
   const members = new Map<string, Set<string>>();
 
@@ -59,6 +61,7 @@ export function createOfflineEngine({ saved, send, save, finished, timings }: Of
 
   const ctx = createContext(io as unknown as Server, () => ME, timings);
   ctx.reportGame = finished;
+  ctx.computers = true;
 
   let lastSaved = '';
   let savePending = false;
@@ -87,9 +90,11 @@ export function createOfflineEngine({ saved, send, save, finished, timings }: Of
     saved.roundLogs.forEach(([id, log]) => ctx.roundLogs.set(id, log));
     saved.tallies.forEach(([id, tallies]) => ctx.tallies.set(id, tallies));
   } else {
-    // First time: some opponents are already waiting, so it's just "pick your face and start".
-    const lobby = ctx.rooms.createRoom(FAMILY_ROOM_ID);
-    for (let i = 0; i < STARTING_BOTS; i++) addBot(lobby);
+    const table = ctx.rooms.createRoom(FAMILY_ROOM_ID);
+    table.botDifficulty = setup.difficulty;
+    table.winningScore = setup.winningScore;
+    table.gameSpeed = setup.gameSpeed;
+    for (let i = 0; i < setup.computers; i++) addBot(table);
   }
   ctx.rooms.allRooms().forEach((room) => resumeGame(ctx, room));
 

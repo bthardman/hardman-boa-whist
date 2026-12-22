@@ -3,9 +3,8 @@
   // small in the corner and the running score big, with whoever dealt down the left-hand side.
   // The bottom row is the hand being played. Tapping an older box corrects it.
   import { afterUpdate, createEventDispatcher } from 'svelte';
-  import { AvatarChoice } from '../../shared/types';
-  import { getAvatarData } from '../avatarData';
-  import { guestAvatarUrl } from '../avatarUtils';
+  import { pictureForKey } from '../avatarUtils';
+  import { profiles } from '../utils/profiles';
   import { dealerOf, runningScores, winnerOf, type Sheet, type SheetPlayer } from '../utils/scoresheet';
 
   export let sheet: Sheet;
@@ -28,8 +27,7 @@
     scroller.scrollTop = scroller.scrollHeight;
   });
 
-  const picture = (p: SheetPlayer) =>
-    p.key.startsWith('guest:') ? guestAvatarUrl(p.name) : getAvatarData(p.key as AvatarChoice).avatar1;
+  $: picture = (p: SheetPlayer) => pictureForKey(p.key, p.name, $profiles);
   const restart = () => (confirming ? dispatch('restart') : (confirming = true));
 </script>
 

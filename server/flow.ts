@@ -139,8 +139,8 @@ function dropLongGone(ctx: Ctx, room: GameState): void {
 }
 
 export function startProblem(ctx: Ctx, room: GameState): string | null {
-  if (!room.players.some((p) => !p.isBot && isSeated(p))) return 'Pick your picture to join the game first.';
-  if (!ctx.rooms.canStartGame(room)) return 'At least 2 players need to pick an avatar to start.';
+  if (!room.players.some((p) => !p.isBot && isSeated(p))) return 'Join the table first.';
+  if (!ctx.rooms.canStartGame(room)) return 'At least 2 players need to be at the table to start.';
   if (room.players.filter(isSeated).length > MAX_PLAYERS) return `A game can have at most ${MAX_PLAYERS} players.`;
   return null;
 }

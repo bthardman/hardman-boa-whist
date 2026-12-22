@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Small inline line icons (no icon font / emoji, so they render the same everywhere). */
-  export let name: 'settings' | 'scores' | 'close' | 'crown' | 'check' | 'x' | 'wifi' | 'wifi-off' | 'plus' | 'robot' | 'trophy' | 'sheet' | 'table' | 'undo';
+  export let name: 'settings' | 'scores' | 'close' | 'crown' | 'check' | 'x' | 'wifi' | 'wifi-off' | 'plus' | 'robot' | 'trophy' | 'sheet' | 'table' | 'undo' | 'camera' | 'image' | 'swap';
   export let size = 22;
 </script>
 
@@ -42,6 +42,14 @@
     <path d="M12 2.5h.01M12 21.5h.01M2.5 12h.01M21.5 12h.01" stroke-width="3.5" />
   {:else if name === 'undo'}
     <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
+  {:else if name === 'camera'}
+    <path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+    <circle cx="12" cy="13.5" r="3.5" />
+  {:else if name === 'image'}
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 16l5-5 5 5M12 15l3-3 6 6M15.5 8.5h.01" />
+  {:else if name === 'swap'}
+    <path d="M4 8h15l-4-4M20 16H5l4 4" />
   {:else if name === 'robot'}
     <rect x="4" y="8" width="16" height="11" rx="3" />
     <path d="M12 4v4M9 13h.01M15 13h.01M2 12v3M22 12v3" />

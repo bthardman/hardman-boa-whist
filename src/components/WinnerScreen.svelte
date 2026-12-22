@@ -89,7 +89,7 @@
   </div>
 
   {#if statsOpen}
-    <StatsSheet on:close={() => (statsOpen = false)} />
+    <StatsSheet tab={$page === 'offline' ? 'practice' : 'family'} on:close={() => (statsOpen = false)} />
   {/if}
 
   {#if confirmMode}

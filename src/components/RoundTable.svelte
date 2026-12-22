@@ -2,9 +2,8 @@
   // The scoresheet's table: everyone's face where they're sitting, with their bid, points and the
   // dealer. Seat 1 is at the bottom (whoever is keeping score) and the rest go round clockwise.
   import { createEventDispatcher } from 'svelte';
-  import { AvatarChoice } from '../../shared/types';
-  import { getAvatarData } from '../avatarData';
-  import { guestAvatarUrl } from '../avatarUtils';
+  import { pictureForKey } from '../avatarUtils';
+  import { profiles } from '../utils/profiles';
   import type { SheetPlayer } from '../utils/scoresheet';
   import Icon from './ui/Icon.svelte';
 
@@ -20,8 +19,6 @@
   export let action: ((seat: number) => string) | null = null;
 
   const dispatch = createEventDispatcher<{ seat: number }>();
-  const picture = (p: SheetPlayer) =>
-    p.key.startsWith('guest:') ? guestAvatarUrl(p.name) : getAvatarData(p.key as AvatarChoice).avatar1;
 
   function place(seat: number, count: number): string {
     const angle = (seat / count) * 2 * Math.PI;
@@ -57,7 +54,7 @@
       on:click={() => dispatch('seat', seat)}
     >
       <span class="face">
-        <img src={picture(p)} alt="" />
+        <img src={pictureForKey(p.key, p.name, $profiles)} alt="" />
         {#if seat === dealer}<span class="dealer">D</span>{/if}
         {#if typeof bids[seat] === 'number'}<span class="bid num">{bids[seat]}</span>{/if}
         {#if marking}<span class="mark"><Icon name={marking[seat] ? 'check' : 'x'} size={18} /></span>{/if}

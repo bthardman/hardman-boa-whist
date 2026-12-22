@@ -6,13 +6,16 @@
   import WinnerScreen from './components/WinnerScreen.svelte';
   import WakeScreen from './components/WakeScreen.svelte';
   import Scoresheet from './components/Scoresheet.svelte';
-  import { openPage, page } from './utils/pages';
+  import SoloPlay from './components/SoloPlay.svelte';
+  import { askingSolo } from './offline/offlineGame';
+  import { backToTable, page } from './utils/pages';
   import { reloadWhen } from './utils/savedApp';
   import './utils/localGames'; // sends any finished scoresheet and offline games still waiting for a connection
   import { soundEffects } from './utils/soundEffects';
   import { toasts } from './utils/toast';
   import { keepScreenOn } from './utils/prefs'; // also applies the saved text size before anything renders
   import { retryKeepAwake, setKeepAwake } from './utils/wakeLock';
+  import { useInitialsIfMissing } from './avatarUtils';
   import './utils/installApp'; // catches the browser's install offer, which comes once, early
   import { onMount, onDestroy } from 'svelte';
   import { fly } from 'svelte/transition';
@@ -33,7 +36,15 @@
   $: setKeepAwake($keepScreenOn && atTable);
 
   /** Lost the connection somewhere you'd otherwise just be waiting (not in a game with other people). */
-  $: couldPlayOffline = phase === 'lobby' || !!$gameState?.isPractice;
+  $: couldPlayOffline = phase === 'lobby';
+
+  // Playing the computer goes straight into a game, so once it has been dealt, being back at its
+  // lobby (the game was ended, or its start cancelled) means it's over.
+  $: dealing = $page === 'offline' && phase === 'lobby' && !$gameState?.startCountdown;
+  let dealt = false;
+  $: if ($page !== 'offline') dealt = false;
+  else if ($gameState && !dealing) dealt = true;
+  else if ($gameState && dealt) backToTable();
 
   // New versions: fine as soon as the page opens, or while it's put away at the lobby, but never during an online game.
   reloadWhen((untouched) => {
@@ -54,6 +65,7 @@
   }
 
   onMount(() => {
+    useInitialsIfMissing();
     setupSocketHandlers();
     // Only for real problems: arriving during a game now just watches it until it ends.
     stopJoinErrors = registerErrorHandler('join_error', (message) => {
@@ -78,7 +90,7 @@
     <p>{joinBlockedMessage}</p>
     <button class="btn btn-primary" type="button" on:click={() => window.location.reload()}>Try again</button>
   </main>
-{:else if !$gameState}
+{:else if !$gameState || dealing}
   <WakeScreen reconnecting={everConnected} />
 {:else if phase === 'lobby'}
   <Lobby />
@@ -92,9 +104,13 @@
   <div class="connection" role="status">
     Reconnecting…
     {#if couldPlayOffline}
-      <button type="button" on:click={() => openPage('offline')}>Play offline</button>
+      <button type="button" on:click={() => askingSolo.set(true)}>Practice</button>
     {/if}
   </div>
+{/if}
+
+{#if $askingSolo && !inGame}
+  <SoloPlay />
 {/if}
 
 <div class="toasts" aria-live="polite">

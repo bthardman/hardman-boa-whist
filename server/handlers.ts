@@ -3,7 +3,7 @@
 import type { Socket } from 'socket.io';
 import type { BotDifficulty, EmoteId, GameState, OwnedCard, Player } from '../shared/types.ts';
 import { AvatarChoice, EMOTES, MAX_PLAYERS } from '../shared/types.ts';
-import { FAMILY_ROOM_ID, MAX_GUEST_NAME_LENGTH, cleanGuestName, isPracticeRoomId, isSeated } from '../shared/players.ts';
+import { FAMILY_ROOM_ID, MAX_GUEST_NAME_LENGTH, cleanGuestName, clearSeat, isPracticeRoomId, isRandomId, isSeated } from '../shared/players.ts';
 import type { Ctx, GameSocket } from './context.ts';
 import { isValidRoomId, isValidToken } from './identity.ts';
 import { applyBid, applyPlay, beginGame, beginStartCountdown, cancelStartCountdown, isActive, resetGame, startNextRound, startProblem } from './flow.ts';
@@ -11,7 +11,6 @@ import { autoMove, isAwaitingAbsentPlayer } from './automation.ts';
 import {
   addBot,
   canJoinRoom,
-  practisingAvatars,
   returnToFamilyTable,
   schedulePracticeCleanup,
   startWatching,
@@ -89,7 +88,7 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
       roomId = FAMILY_ROOM_ID;
       socket.emit('room_changed', { roomId });
       if (gameLost) {
-        socket.emit('notice', { message: 'Your game against the computer has ended (the server restarted). You can start a new one.' });
+        socket.emit('notice', { message: 'Your practice game has ended (the server restarted). You can start a new one.' });
       }
     }
     if (!canJoinRoom(roomId, playerId)) {
@@ -126,8 +125,15 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
     else sendState(ctx, socket, room);
   });
 
-  // --- Picking (or giving up) a face in the lobby ---
-  on<RoomPayload & { avatarChoice: unknown }>('select_avatar', ({ roomId, avatarChoice }) => {
+  /** Is there room for `player` to sit down? (Says so if not.) */
+  function hasRoomFor(room: GameState, player: Player): boolean {
+    if (isSeated(player) || room.players.filter(isSeated).length < MAX_PLAYERS) return true;
+    socket.emit('avatar_selection_error', { message: `The table is full — ${MAX_PLAYERS} players max.` });
+    return false;
+  }
+
+  // --- Sitting down as one of the built-in family faces, or giving up your seat ---
+  on<RoomPayload & { avatarChoice: unknown; picture: unknown }>('select_avatar', ({ roomId, avatarChoice, picture }) => {
     const seat = currentSeat(roomId);
     if (!seat) {
       socket.emit('avatar_selection_error', { message: 'You are not in this room. Refresh the page to rejoin.' });
@@ -140,30 +146,46 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
     if (!avatarChoice || avatarChoice === AvatarChoice.UNDEFINED) {
       if (!isSeated(player)) return;
       cancelStartCountdown(ctx, room, `Start cancelled: ${nameOf(player)} left their seat.`);
-      player.selectedAvatar = AvatarChoice.UNDEFINED;
-      player.guestName = undefined;
+      clearSeat(player);
       broadcastState(ctx, room);
       return;
     }
     const choice = avatarChoice as AvatarChoice;
     if (!Object.values(AvatarChoice).includes(choice)) return;
-    if (room.roomId === FAMILY_ROOM_ID && practisingAvatars(ctx).includes(choice)) {
-      socket.emit('avatar_selection_error', { message: 'They are practising against the computer right now.' });
-      return;
-    }
     if (ctx.rooms.isAvatarTaken(room, choice, player.playerId)) {
       socket.emit('avatar_selection_error', { message: 'Someone else is already playing as that person.' });
       return;
     }
-    const seatedOthers = room.players.filter((p) => p.playerId !== player.playerId && isSeated(p)).length;
-    if (seatedOthers >= MAX_PLAYERS) {
-      socket.emit('avatar_selection_error', { message: `The table is full — ${MAX_PLAYERS} players max.` });
+    if (!hasRoomFor(room, player)) return;
+    const ownPicture = isRandomId(picture) ? picture : undefined;
+    if (player.selectedAvatar === choice && player.picture === ownPicture) return;
+    const newHere = player.selectedAvatar !== choice;
+    clearSeat(player);
+    player.selectedAvatar = choice;
+    player.picture = ownPicture;
+    if (newHere) cancelStartCountdown(ctx, room, `Start cancelled: ${nameOf(player)} joined the table.`);
+    broadcastState(ctx, room);
+  });
+
+  // --- Sitting down with a profile someone made themselves. The device says who it is, as with the
+  // built-in faces; pictures are only ever ids of ones we stored, so nothing else can be shown. ---
+  on<RoomPayload & { id: unknown; name: unknown; picture: unknown }>('join_as_profile', ({ roomId, id, name, picture }) => {
+    const seat = currentSeat(roomId);
+    if (!seat || !isRandomId(id)) return;
+    const { room, player } = seat;
+    if (room.state !== 'lobby' && room.state !== 'winner') return;
+    const cleanName = cleanGuestName(name);
+    if (!cleanName) return;
+    if (ctx.rooms.isProfileTaken(room, id, player.playerId)) {
+      socket.emit('avatar_selection_error', { message: `${cleanName} is already at the table on another device.` });
       return;
     }
-    if (player.selectedAvatar === choice) return;
-    player.selectedAvatar = choice;
-    player.guestName = undefined;
-    cancelStartCountdown(ctx, room, `Start cancelled: ${nameOf(player)} joined the table.`);
+    if (!hasRoomFor(room, player)) return;
+    const newHere = player.profile?.id !== id;
+    clearSeat(player);
+    player.profile = { id, name: cleanName };
+    player.picture = isRandomId(picture) ? picture : undefined;
+    if (newHere) cancelStartCountdown(ctx, room, `Start cancelled: ${cleanName} joined the table.`);
     broadcastState(ctx, room);
   });
 
@@ -184,13 +206,10 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
       socket.emit('avatar_selection_error', { message: `Someone is already playing as ${guestName}.` });
       return;
     }
-    if (!isSeated(player) && room.players.filter(isSeated).length >= MAX_PLAYERS) {
-      socket.emit('avatar_selection_error', { message: `The table is full — ${MAX_PLAYERS} players max.` });
-      return;
-    }
-    if (player.guestName === guestName && player.selectedAvatar === AvatarChoice.UNDEFINED) return;
+    if (!hasRoomFor(room, player)) return;
+    if (player.guestName === guestName) return;
+    clearSeat(player);
     player.guestName = guestName;
-    player.selectedAvatar = AvatarChoice.UNDEFINED;
     cancelStartCountdown(ctx, room, `Start cancelled: ${guestName} joined the table.`);
     broadcastState(ctx, room);
   });
@@ -228,19 +247,17 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
     if (!seat || seat.room.state !== 'lobby') return;
     const { room } = seat;
     resetGame(ctx, room);
-    room.players.forEach((player) => {
-      player.selectedAvatar = AvatarChoice.UNDEFINED;
-    });
+    room.players.filter((p) => !p.isBot).forEach(clearSeat);
     // Clearing the family table clears its computer players too; a practice table keeps them.
     if (!room.isPractice) room.players = room.players.filter((p) => !p.isBot);
     broadcastState(ctx, room);
   });
 
-  // --- Computer players: anyone at the table can add or remove them before a game ---
+  // --- Computer players: only when playing alone, on this person's own device ---
   on<RoomPayload>('add_bot', ({ roomId }) => {
     const seat = currentSeat(roomId);
     if (!seat || (seat.room.state !== 'lobby' && seat.room.state !== 'winner')) return;
-    const error = addBot(seat.room);
+    const error = ctx.computers ? addBot(seat.room) : 'Computer players are only for practice now. Refresh the page for the new version.';
     if (error) {
       socket.emit('avatar_selection_error', { message: error });
       return;
@@ -321,6 +338,16 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
     if (now - lastEmoteAt < 1500) return; // no spamming
     lastEmoteAt = now;
     ctx.io.to(seat.room.roomId).emit('emote', { playerId: seat.player.playerId, emote: emote as EmoteId });
+  });
+
+  // --- Waiting for the game: tapping your character makes it jump on everyone's screen ---
+  let lastHopAt = 0;
+  on<RoomPayload>('hop', ({ roomId }) => {
+    const seat = currentSeat(roomId);
+    const now = Date.now();
+    if (!seat || seat.room.state !== 'lobby' || !isSeated(seat.player) || now - lastHopAt < 200) return;
+    lastHopAt = now;
+    ctx.io.to(seat.room.roomId).emit('hop', { playerId: seat.player.playerId });
   });
 
   // --- Between rounds and after the game ---

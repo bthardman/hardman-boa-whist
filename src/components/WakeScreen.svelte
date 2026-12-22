@@ -5,8 +5,8 @@
   import { AvatarChoice } from '../../shared/types';
   import { getAvatarData } from '../avatarData';
   import { serverUrl, socket } from '../socket';
-  import { offlineGameInProgress } from '../offline/offlineGame';
-  import { openPage, page } from '../utils/pages';
+  import { askingSolo, offlineGameInProgress } from '../offline/offlineGame';
+  import { openPage, page, playSolo } from '../utils/pages';
 
   /** True after a refresh/reconnect mid-session: the server is awake, we're just catching up. */
   export let reconnecting = false;
@@ -89,7 +89,7 @@
       <p class="message">Dealing you in…</p>
     {:else if noInternet}
       <p class="message">No internet connection</p>
-      <p class="hint">You can still play the computer. This carries on by itself when you're back online.</p>
+      <p class="hint">You can still practice. This carries on by itself when you're back online.</p>
     {:else if unreachable}
       <p class="message">Can't reach the game server</p>
       <p class="hint">Check your internet connection, then try again.</p>
@@ -107,8 +107,8 @@
     {/if}
     {#if $page === 'table'}
       <div class="meanwhile">
-        <button class="btn {noInternet || unreachable ? 'btn-primary' : 'btn-ghost'}" type="button" on:click={() => openPage('offline')}>
-          {$offlineGameInProgress ? 'Carry on your offline game' : 'Play the computer offline'}
+        <button class="btn {noInternet || unreachable ? 'btn-primary' : 'btn-ghost'}" type="button" on:click={() => ($offlineGameInProgress ? playSolo() : askingSolo.set(true))}>
+          {$offlineGameInProgress ? 'Carry on your practice game' : 'Practice'}
         </button>
         <button class="cards" type="button" on:click={() => openPage('scoresheet')}>Playing with real cards? Open the scoresheet</button>
       </div>

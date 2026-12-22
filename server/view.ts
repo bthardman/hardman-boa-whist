@@ -1,9 +1,8 @@
 // What each device is sent: the room as that viewer is allowed to see it.
 import type { GameState, Player } from '../shared/types.ts';
-import { FAMILY_ROOM_ID, displayName } from '../shared/players.ts';
+import { displayName } from '../shared/players.ts';
 import type { Ctx, GameSocket } from './context.ts';
 import { scheduleAbandonCheck, scheduleAbsentAutoplay, scheduleBotTurn } from './automation.ts';
-import { practisingAvatars } from './tables.ts';
 
 /**
  * The room as `viewerId` may see it: their own hand in full, everyone else's hand as face-down
@@ -25,7 +24,6 @@ export function viewFor(ctx: Ctx, room: GameState, viewerId: string | undefined)
     ...room,
     players: room.players.map(hide),
     winner: room.winner ? hide(room.winner) : undefined,
-    practising: room.roomId === FAMILY_ROOM_ID ? practisingAvatars(ctx) : undefined,
     viewerId,
     serverNow: Date.now()
   };

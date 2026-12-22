@@ -16,6 +16,7 @@ const localStats = await import('../stats/localServer.ts').catch(() => null);
 const FULL_GAME_TIMEOUT_MS = 20_000;
 
 const FAST: GameServerOptions = {
+  computers: true, // the code for them is shared with the game on people's own devices
   lobbySeatGraceMs: 200,
   startCountdownMs: 30,
   absentAutoplayMs: 60,
@@ -418,6 +419,64 @@ describe('game server', () => {
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ kind: 'practice', botDifficulty: 'medium' });
     expect(records[0].players.map((p) => p.key)).toEqual(['brad', 'bot:Player 2']);
+  }, FULL_GAME_TIMEOUT_MS);
+
+  it('seats people with their own profile, once each, and shows their jumps to everyone', async () => {
+    const { url } = await startServer();
+    const id = randomUUID();
+    const picture = randomUUID();
+    const sam = await device(url);
+    const other = await device(url);
+    sam.emit('join_as_profile', { roomId: FAMILY_ROOM_ID, id, name: ' Sam ', picture });
+    const st = await other.until((s) => s.players.some((p) => p.profile?.id === id));
+    expect(st.players.find((p) => p.playerId === sam.id)).toMatchObject({ profile: { id, name: 'Sam' }, picture });
+
+    // The same person can't sit down twice, and a picture has to be one of ours.
+    const refused = other.event<{ message: string }>('avatar_selection_error');
+    other.emit('join_as_profile', { roomId: FAMILY_ROOM_ID, id, name: 'Sam' });
+    expect((await refused).message).toContain('already at the table');
+    other.emit('join_as_profile', { roomId: FAMILY_ROOM_ID, id: 'not-an-id', name: 'Eve' });
+    other.emit('join_as_profile', { roomId: FAMILY_ROOM_ID, id: randomUUID(), name: 'Alex', picture: 'https://example.com/x.png' });
+    const alex = (await sam.until((s) => s.players.some((p) => p.profile?.name === 'Alex'))).players.find((p) => p.playerId === other.id);
+    expect(alex?.picture).toBeUndefined();
+
+    const hop = sam.event<{ playerId: string }>('hop');
+    other.emit('hop', { roomId: FAMILY_ROOM_ID });
+    expect((await hop).playerId).toBe(other.id);
+
+    // Swapping to a built-in face, with a photo of their own, leaves the profile behind.
+    other.emit('select_avatar', { roomId: FAMILY_ROOM_ID, avatarChoice: 'carol', picture });
+    const carol = (await sam.until((s) => s.players.some((p) => p.selectedAvatar === 'carol'))).players.find((p) => p.playerId === other.id);
+    expect(carol).toMatchObject({ picture });
+    expect(carol?.profile).toBeUndefined();
+    other.emit('select_avatar', { roomId: FAMILY_ROOM_ID, avatarChoice: 'undefined' });
+    const gone = (await sam.until((s) => !s.players.some((p) => p.selectedAvatar === 'carol'))).players.find((p) => p.playerId === other.id);
+    expect(gone?.picture).toBeUndefined();
+  });
+
+  it('keeps computer players off the online table', async () => {
+    const { url } = await startServer({ ...FAST, computers: false });
+    const brad = await device(url);
+    brad.emit('select_avatar', { roomId: FAMILY_ROOM_ID, avatarChoice: 'brad' });
+    const refused = brad.event<{ message: string }>('avatar_selection_error');
+    brad.emit('add_bot', { roomId: FAMILY_ROOM_ID });
+    expect((await refused).message).toContain('only for practice');
+    expect(brad.state()?.players.some((p) => p.isBot)).toBe(false);
+  });
+
+  it('gives someone with their own profile their own stats', async () => {
+    const records: GameRecord[] = [];
+    const { url } = await startServer({ ...FAST, reportGame: (r) => records.push(r) });
+    const id = randomUUID();
+    const sam = await device(url);
+    sam.emit('join_as_profile', { roomId: FAMILY_ROOM_ID, id, name: 'Sam' });
+    sam.emit('add_bot', { roomId: FAMILY_ROOM_ID });
+    sam.emit('set_winning_score', { roomId: FAMILY_ROOM_ID, winningScore: 1 });
+    await sam.until((s) => s.winningScore === 1 && s.players.some((p) => p.isBot) && s.players.some((p) => p.profile));
+    autoPlay(sam);
+    sam.emit('start_game', { roomId: FAMILY_ROOM_ID });
+    await sam.until((s) => s.state === 'winner', 'the end of the game', FULL_GAME_TIMEOUT_MS - 1000);
+    expect(records[0].players[0]).toMatchObject({ key: `profile:${id}`, kind: 'family', name: 'Sam' });
   }, FULL_GAME_TIMEOUT_MS);
 
   it.skipIf(!localStats)('stores finished games in the stats API and serves them back through /api/stats', async () => {

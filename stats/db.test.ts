@@ -44,7 +44,7 @@ const game = (players: GameRecordPlayer[], extra: Partial<GameRecord> = {}): Gam
 
 describe.skipIf(!sqlite)('stats storage', () => {
   it('starts empty', async () => {
-    expect(await readStats(sqlite!.sqliteD1())).toEqual({ people: [], recent: [], headToHead: [] });
+    expect(await readStats(sqlite!.sqliteD1())).toEqual({ people: [], recent: [], recentPractice: [], headToHead: [] });
   });
 
   it('keeps family games and practice apart, and gives guests and computer players history but no stats', async () => {
@@ -59,9 +59,11 @@ describe.skipIf(!sqlite)('stats storage', () => {
     expect(rowan.practice).toMatchObject({ games: 1, wins: 1 });
     expect(stats.people.find((p) => p.key === 'brad')!.practice).toBeNull();
 
-    expect(stats.recent).toHaveLength(2);
-    expect(stats.recent[0]).toMatchObject({ kind: 'practice', botDifficulty: 'hard', winnerKey: 'rowan' });
-    expect(stats.recent[1].players.map((p) => p.name)).toEqual(['brad', 'rowan', 'Sam']); // in finishing order
+    // Games against the computer are listed on their own.
+    expect(stats.recentPractice).toHaveLength(1);
+    expect(stats.recentPractice[0]).toMatchObject({ kind: 'practice', botDifficulty: 'hard', winnerKey: 'rowan' });
+    expect(stats.recent).toHaveLength(1);
+    expect(stats.recent[0].players.map((p) => p.name)).toEqual(['brad', 'rowan', 'Sam']); // in finishing order
   });
 
   it('stores a game only once if the report is retried', async () => {

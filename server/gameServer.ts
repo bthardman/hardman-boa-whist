@@ -13,8 +13,11 @@ import { allowedOriginsFrom, originChecker } from './origins.ts';
 import { httpGameReporter } from './stats.ts';
 import { httpSettingsStore, loadTableSettings, type SettingsStore } from './settings.ts';
 import type { GameRecord } from '../shared/stats.ts';
+import { PASSCODE_HEADER } from '../shared/profiles.ts';
 
 export type GameServerOptions = Partial<Timings> & {
+  /** Allow computer players here (default no: they're for playing alone, on your own device). Used by tests. */
+  computers?: boolean;
   /** Extra origins allowed to connect (comma-separated), e.g. the Cloudflare Pages site. */
   corsOrigins?: string;
   /** Where the built front end lives (default: ../dist). */
@@ -38,7 +41,7 @@ export type GameServer = {
 };
 
 export function createGameServer(options: GameServerOptions = {}): GameServer {
-  const { corsOrigins, distPath: distOption, statsUrl, statsSecret, reportGame, settingsStore, ...timings } = options;
+  const { corsOrigins, distPath: distOption, statsUrl, statsSecret, reportGame, settingsStore, computers = false, ...timings } = options;
   const isAllowedOrigin = originChecker(allowedOriginsFrom(corsOrigins));
   const distPath = distOption ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 
@@ -60,6 +63,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     }
   });
   const ctx = createContext(io, publicIdFor, timings);
+  ctx.computers = computers;
   ctx.reportGame = reportGame ?? (statsUrl && statsSecret ? httpGameReporter(statsUrl, statsSecret, ctx.setTimer) : undefined);
   ctx.settingsStore = settingsStore ?? (statsUrl && statsSecret ? httpSettingsStore(statsUrl, statsSecret) : undefined);
   void loadTableSettings(ctx);
@@ -85,7 +89,8 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
     }
     try {
       const upstream = await fetch(`${statsUrl.replace(/\/+$/, '')}${path}`, init);
-      res.status(upstream.status).type('application/json').send(await upstream.text());
+      for (const name of ['cache-control', 'x-content-type-options']) if (upstream.headers.get(name)) res.setHeader(name, upstream.headers.get(name)!);
+      res.status(upstream.status).type(upstream.headers.get('content-type') ?? 'application/json').send(Buffer.from(await upstream.arrayBuffer()));
     } catch {
       res.status(502).json({ error: 'Stats are unavailable right now' });
     }
@@ -94,6 +99,16 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
   app.post('/api/local-games', express.json({ limit: '20kb' }), (req, res) =>
     passToStats('/api/local-games', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req.body) }, res)
   );
+
+  const passcode = (req: express.Request) => ({ [PASSCODE_HEADER]: String(req.headers[PASSCODE_HEADER] ?? '') });
+  app.get('/api/profiles', (req, res) => passToStats('/api/profiles', { headers: passcode(req) }, res));
+  app.put('/api/profiles', express.json({ limit: '400kb' }), (req, res) =>
+    passToStats('/api/profiles', { method: 'PUT', headers: { ...passcode(req), 'content-type': 'application/json' }, body: JSON.stringify(req.body) }, res)
+  );
+  app.delete('/api/profiles', (req, res) =>
+    passToStats(`/api/profiles?id=${encodeURIComponent(String(req.query.id ?? ''))}`, { method: 'DELETE', headers: passcode(req) }, res)
+  );
+  app.get('/api/pictures/:id', (req, res) => passToStats(`/api/pictures/${encodeURIComponent(req.params.id)}`, {}, res));
 
   // Serve the built front end when available (the Render address still works as a fallback).
   // Same caching as public/_headers on Cloudflare: the app's renamed-on-change files for a year,

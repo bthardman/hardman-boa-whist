@@ -6,7 +6,10 @@
   import { MAX_PLAYERS } from '../../shared/types';
   import { MAX_GUEST_NAME_LENGTH, cleanGuestName } from '../../shared/players';
   import { v4 as uuidv4 } from 'uuid';
-  import { familyFaces, getAvatarData, getPlayerName } from '../avatarData';
+  import { isFamilyFace, profileKey } from '../../shared/players';
+  import { familyFaces, getPlayerName } from '../avatarData';
+  import { pictureForKey } from '../avatarUtils';
+  import { profiles } from '../utils/profiles';
   import { holdLocalGame, localGameStatus, saveLocalGame } from '../utils/localGames';
   import { backToTable } from '../utils/pages';
   import { bidBalanceText, TRICKS_PER_ROUND } from '../utils/gameUtils';
@@ -149,7 +152,9 @@
   // Setting up
   // ---------------------------------------------------------------------------
   let guestName = '';
-  $: guests = sheet.players.filter((p) => p.key.startsWith('guest:'));
+  $: guests = sheet.players.filter((p) => !isFamilyFace(p.key));
+  /** People who've made their own profile and aren't seated yet: one tap adds them. */
+  $: waiting = $profiles.filter((p) => !isFamilyFace(p.id) && !seatOf.has(profileKey(p.id)));
   $: seatOf = new Map(sheet.players.map((p, i) => [p.key, i]));
 
   function addPlayer(key: string, name: string): boolean {
@@ -301,7 +306,7 @@
               on:click={() => (seat === undefined ? addPlayer(face, getPlayerName(face)) : removePlayer(face))}
             >
               <span class="photo">
-                <img src={getAvatarData(face).avatar1} alt="" />
+                <img src={pictureForKey(face, getPlayerName(face), $profiles)} alt="" />
                 {#if seat !== undefined}<span class="order num">{seat + 1}</span>{/if}
               </span>
               <span>{getPlayerName(face)}</span>
@@ -314,6 +319,9 @@
           <input bind:value={guestName} maxlength={MAX_GUEST_NAME_LENGTH} placeholder="Add a guest" aria-label="Someone else’s name" autocapitalize="words" enterkeyhint="done" />
           <button type="submit" disabled={!guestName.trim()}>Add</button>
         </form>
+        {#each waiting as p (p.id)}
+          <button type="button" class="chip add" data-no-button-sound="true" aria-label="Add {p.name}" on:click={() => addPlayer(profileKey(p.id), p.name)}><Icon name="plus" size={14} /> {p.name}</button>
+        {/each}
         {#each guests as g (g.key)}
           <button type="button" class="chip" aria-label="Remove {g.name}" on:click={() => removePlayer(g.key)}>{g.name} <Icon name="x" size={14} /></button>
         {/each}

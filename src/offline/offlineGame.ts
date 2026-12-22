@@ -5,7 +5,9 @@ import { roomId } from '../store';
 import { connectOffline, disconnectOffline } from '../socket';
 import { saveOfflineGame } from '../utils/localGames';
 import { showToast } from '../utils/toast';
-import { hasGameInProgress, offlineRoomId, parseSaved } from './saved';
+import { get } from 'svelte/store';
+import { me, sitDown } from '../utils/me';
+import { hasGame, hasGameInProgress, offlineRoomId, parseSaved, type SoloSetup } from './saved';
 import type { FromWorker, ToWorker } from './worker';
 
 const KEY = 'boa_whist_offline_game';
@@ -25,10 +27,25 @@ let worker: Worker | null = null;
 const tell = (message: ToWorker) => worker?.postMessage(message);
 const onVisibility = () => tell({ type: document.visibilityState === 'visible' ? 'resume' : 'pause' });
 
-/** `onFail` is called if the game can't run here (e.g. a very old browser). */
-export function startOfflineGame(onFail: () => void): void {
+/** The "how many computers?" question is showing. */
+export const askingSolo = writable(false);
+
+let newGame: SoloSetup | null = null;
+/** The next game started here is a new one, played like this (otherwise the saved one carries on). */
+export function setUpNewGame(setup: SoloSetup): void {
+  newGame = setup;
+}
+
+/** `onFail` is called if the game can't run here (e.g. a very old browser), `onNothing` if there isn't one to play. */
+export function startOfflineGame(onFail: () => void, onNothing: () => void): void {
   if (worker) return;
-  const saved = readSaved();
+  const setup = newGame;
+  newGame = null;
+  const saved = setup ? null : readSaved();
+  if (!setup && !hasGame(saved)) {
+    onNothing();
+    return;
+  }
   try {
     worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   } catch {
@@ -40,7 +57,7 @@ export function startOfflineGame(onFail: () => void): void {
   mine.onerror = () => {
     if (worker === mine) onFail();
   };
-  tell({ type: 'start', saved });
+  tell({ type: 'start', saved, setup: setup ?? undefined });
   roomId.set(offlineRoomId(saved));
   const deliver = connectOffline({ emit: (event, data) => tell({ type: 'event', event, data }) });
   mine.onmessage = ({ data: message }: MessageEvent<FromWorker>) => {
@@ -57,6 +74,12 @@ export function startOfflineGame(onFail: () => void): void {
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
+  // Connecting has already joined the table: now sit down and deal.
+  const who = get(me);
+  if (setup && who) {
+    sitDown(get(roomId), who);
+    tell({ type: 'event', event: 'start_game', data: { roomId: get(roomId) } });
+  }
 }
 
 export function stopOfflineGame(): void {

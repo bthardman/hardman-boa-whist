@@ -3,6 +3,9 @@
 // an update only downloads what changed. The page always gets files from one and the same version.
 const FILES = __FILES__;
 const CACHE = 'boa-whist-app';
+/** Profile photos, as they're seen, so they also show with no signal. */
+const PHOTOS = 'boa-whist-photos';
+const MAX_PHOTOS = 80;
 
 const keyFor = ([url, print]) => `${url}?saved=${print}`;
 const saved = new Map(FILES.map((file) => [file[0], keyFor(file)]));
@@ -46,6 +49,10 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/pictures/')) {
+    event.respondWith(photo(url.pathname));
+    return;
+  }
   const key = saved.get(url.pathname === '/index.html' ? '/' : url.pathname);
   if (!key) return;
   event.respondWith(
@@ -55,3 +62,17 @@ self.addEventListener('fetch', (event) => {
       .then((copy) => copy ?? fetch(request))
   );
 });
+
+/** A photo never changes (a new one has a new address), so the first copy is good for ever. */
+async function photo(path) {
+  const cache = await caches.open(PHOTOS);
+  const copy = await cache.match(path);
+  if (copy) return copy;
+  const res = await fetch(path);
+  if (res.ok) {
+    await cache.put(path, res.clone());
+    const all = await cache.keys();
+    await Promise.all(all.slice(0, Math.max(0, all.length - MAX_PHOTOS)).map((old) => cache.delete(old)));
+  }
+  return res;
+}

@@ -8,7 +8,7 @@
   import Icon from './ui/Icon.svelte';
   import type { GameSpeed } from '../../shared/types';
 
-  /** 'lobby' shows the target score and "clear seats"; 'game' shows "end game". */
+  /** 'lobby' shows the target score; 'game' shows "end game". */
   export let context: 'lobby' | 'game';
   /** False while watching a game you're not in: only this device's own settings apply. */
   export let member = true;
@@ -45,8 +45,7 @@
       confirmingDanger = true;
       return;
     }
-    if (context === 'lobby') socket.emit('reset_lobby', { roomId: $roomId });
-    else socket.emit('cancel_game', { roomId: $roomId });
+    socket.emit('cancel_game', { roomId: $roomId });
     close();
   }
   function onKeydown(e: KeyboardEvent) {
@@ -144,13 +143,13 @@
       </fieldset>
     {/if}
 
-    {#if member}
+    {#if member && context === 'game'}
       <div class="danger">
         <button type="button" class="btn btn-danger btn-block" on:click={runDangerAction}>
           {#if confirmingDanger}
-            {context === 'lobby' ? 'Tap again to clear every seat' : $page === 'offline' ? 'Tap again to end the game' : 'Tap again to end the game for everyone'}
+            {$page === 'offline' ? 'Tap again to end the game' : 'Tap again to end the game for everyone'}
           {:else}
-            {context === 'lobby' ? 'Clear all seats' : 'End game'}
+            End game
           {/if}
         </button>
       </div>

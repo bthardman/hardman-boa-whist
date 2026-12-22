@@ -1,11 +1,14 @@
 // What's kept on the device so an offline game can be carried on later.
 import { FAMILY_ROOM_ID, practiceRoomId } from '../../shared/players.ts';
-import type { GameState } from '../../shared/types.ts';
+import type { BotDifficulty, GameSpeed, GameState } from '../../shared/types.ts';
 import type { RoundLogEntry } from '../../server/bot/index.ts';
 import type { SeatTally } from '../../server/stats.ts';
 
 /** This device's id at the offline table: there's only ever one person. */
 export const ME = 'offline';
+
+/** What someone picks before playing alone. */
+export type SoloSetup = { computers: number; difficulty: BotDifficulty; winningScore: number; gameSpeed: GameSpeed };
 
 /** Everything needed to carry on later: the tables, the cards played this round and the stats so far. */
 export type SavedOffline = {
@@ -18,6 +21,11 @@ export type SavedOffline = {
 /** The table to open: the game in progress if there is one, otherwise the lobby. */
 export function offlineRoomId(saved: SavedOffline | null | undefined): string {
   return saved?.rooms.find((r) => r.isPractice)?.roomId ?? FAMILY_ROOM_ID;
+}
+
+/** Is there a table worth going back to: a game part-way through, or its result? */
+export function hasGame(saved: SavedOffline | null | undefined): boolean {
+  return !!saved?.rooms.some((r) => r.isPractice && r.state !== 'lobby');
 }
 
 /** Is there a game part-way through? */

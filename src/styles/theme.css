@@ -186,6 +186,11 @@ img {
   color: var(--ink);
   border-color: var(--paper-line);
 }
+.sheet .btn-primary:disabled {
+  background: var(--paper-line);
+  box-shadow: none;
+  color: var(--ink-soft);
+}
 .sheet .btn-ghost:hover:not(:disabled) {
   border-color: var(--ink-soft);
   color: var(--ink);

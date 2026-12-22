@@ -1,8 +1,7 @@
 <script lang="ts">
   // Lobby sheet for visitors: play under your own name, with an initials picture.
   import { createEventDispatcher, onMount } from 'svelte';
-  import { roomId } from '../store';
-  import { socket } from '../socket';
+  import { me, sittingOut } from '../utils/me';
   import { MAX_GUEST_NAME_LENGTH, cleanGuestName } from '../../shared/players';
   import { guestAvatarUrl } from '../avatarUtils';
   import { persistGuestName, readGuestName } from '../utils/playerPrefsCookies';
@@ -21,7 +20,8 @@
   function join() {
     if (!clean) return;
     persistGuestName(clean);
-    socket.emit('join_as_guest', { roomId: $roomId, name: clean });
+    me.set({ kind: 'guest', name: clean }); // the lobby seats whoever this is
+    sittingOut.set(false);
     close();
   }
   function onKeydown(e: KeyboardEvent) {
@@ -39,7 +39,7 @@
       <h3 id="guest-title">Join as a guest</h3>
       <button class="close" type="button" aria-label="Close" on:click={close}><Icon name="close" /></button>
     </header>
-    <p class="intro">Visiting? Play under your own name. (Family: tap your picture instead.)</p>
+    <p class="intro">Play under your own name. This device goes back to its usual owner next time.</p>
 
     <label class="field">
       <span>Your name</span>

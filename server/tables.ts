@@ -2,7 +2,7 @@
 // people watching a game in progress, and moving a seat to another device.
 import type { GameState, Player } from '../shared/types.ts';
 import { AvatarChoice, MAX_PLAYERS } from '../shared/types.ts';
-import { FAMILY_ROOM_ID, isSeated, nextBotName, practiceRoomId } from '../shared/players.ts';
+import { FAMILY_ROOM_ID, clearSeat, isSeated, nextBotName, practiceRoomId } from '../shared/players.ts';
 import type { Ctx, GameSocket } from './context.ts';
 import { cancelStartCountdown } from './flow.ts';
 import { hasConnectedHuman } from './automation.ts';
@@ -79,14 +79,12 @@ export function returnToFamilyTable(ctx: Ctx, practice: GameState): void {
     // A game is under way at the family table: the device rejoins and watches it.
     if (!familyFree || person.disconnected) continue;
     family.players = family.players.filter((p) => p.playerId !== person.playerId);
-    const faceTaken = ctx.rooms.isAvatarTaken(family, person.selectedAvatar, person.playerId);
-    family.players.push({
-      ...person,
-      selectedAvatar: faceTaken ? AvatarChoice.UNDEFINED : person.selectedAvatar,
-      hand: [],
-      tricksWon: 0,
-      bid: undefined
-    });
+    const taken =
+      ctx.rooms.isAvatarTaken(family, person.selectedAvatar, person.playerId) ||
+      (!!person.profile && ctx.rooms.isProfileTaken(family, person.profile.id, person.playerId));
+    const back: Player = { ...person, hand: [], tricksWon: 0, bid: undefined };
+    if (taken) clearSeat(back);
+    family.players.push(back);
   }
 
   const othersSeated = family.players.some((p) => isSeated(p) && !people.some((q) => q.playerId === p.playerId));
@@ -112,15 +110,6 @@ export function discardPracticeRoom(ctx: Ctx, roomId: string): void {
   ctx.absentTurns.delete(roomId);
   ctx.clearTimer(ctx.practiceCleanupTimers.get(roomId));
   ctx.practiceCleanupTimers.delete(roomId);
-}
-
-/** Faces currently busy in a private game, shown as "Practising" in the family lobby. */
-export function practisingAvatars(ctx: Ctx): AvatarChoice[] {
-  return ctx.rooms
-    .allRooms()
-    .filter((r) => r.isPractice && r.state !== 'lobby')
-    .flatMap((r) => r.players.filter((p) => !p.isBot && !p.disconnected).map((p) => p.selectedAvatar))
-    .filter((a) => a !== AvatarChoice.UNDEFINED);
 }
 
 /** Throws a practice table away once nobody has been connected to it for a while. */

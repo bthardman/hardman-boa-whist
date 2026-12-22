@@ -1,4 +1,4 @@
-// The app's three places: the online table, playing offline (#offline) and the scoresheet
+// The app's three places: the online table, playing the computer on this device (#offline) and the scoresheet
 // (#scoresheet). The last two have their own address, so they can be bookmarked, survive a refresh,
 // and the phone's Back button leaves them.
 import { get, writable } from 'svelte/store';
@@ -6,7 +6,8 @@ import { AvatarChoice } from '../../shared/types';
 import { FAMILY_ROOM_ID, isSeated } from '../../shared/players';
 import { gameState, introDone, localPlayer, localSocketId, roomId, watching } from '../store';
 import { socket } from '../socket';
-import { startOfflineGame, stopOfflineGame } from '../offline/offlineGame';
+import { setUpNewGame, startOfflineGame, stopOfflineGame } from '../offline/offlineGame';
+import type { SoloSetup } from '../offline/saved';
 import { showToast } from './toast';
 
 export type Page = 'table' | 'offline' | 'scoresheet';
@@ -17,6 +18,12 @@ export const page = writable<Page>(pageFromAddress());
 
 export function openPage(next: 'offline' | 'scoresheet'): void {
   window.location.hash = `#${next}`;
+}
+
+/** Plays the computer on this device: a new game, or (without `setup`) the one already under way. */
+export function playSolo(setup?: SoloSetup): void {
+  if (setup) setUpNewGame(setup);
+  openPage('offline');
 }
 
 export function backToTable(): void {
@@ -53,9 +60,9 @@ page.subscribe((next) => {
   if (next === 'offline') {
     introDone.set(true); // straight to the table
     startOfflineGame(() => {
-      showToast("Offline play doesn't work in this browser. Try updating it.", 'error');
+      showToast("Practice doesn't work in this browser. Try updating it.", 'error');
       backToTable();
-    });
+    }, backToTable);
   } else if (next === 'table') socket.connect();
 });
 

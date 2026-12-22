@@ -1,10 +1,6 @@
 // Keeps a copy of the whole app on this device (see pwa/sw.js), so it opens with no signal, and
 // swaps in new versions at a moment that doesn't interrupt anyone.
-import { writable } from 'svelte/store';
 import { showToast } from './toast';
-
-/** 'saved': the app will open with no signal. */
-export const appCopy = writable<'unavailable' | 'saving' | 'saved'>('unavailable');
 
 let registration: ServiceWorkerRegistration | undefined;
 let touched = false;
@@ -32,10 +28,8 @@ async function start() {
     return; // no signal (any copy we already have still works), or not allowed here
   }
   const firstTime = !registration.active;
-  if (firstTime) appCopy.set('saving');
   void navigator.serviceWorker.ready.then(() => {
-    appCopy.set('saved');
-    if (firstTime) showToast('Saved to this device: you can now play the computer with no signal.', 'info', 7000);
+    if (firstTime) showToast('Saved to this device: you can now practice with no signal.', 'info', 7000);
   });
 
   const watch = (worker: ServiceWorker | null | undefined) => worker?.addEventListener('statechange', useNewVersion);
@@ -47,7 +41,6 @@ async function start() {
 // Development always runs the code as it is now.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   let fromCopy = !!navigator.serviceWorker.controller;
-  if (fromCopy) appCopy.set('saved');
   window.addEventListener('pointerdown', () => (touched = true), { capture: true });
   window.addEventListener('keydown', () => (touched = true), { capture: true });
   navigator.serviceWorker.addEventListener('controllerchange', () => {

@@ -2,8 +2,8 @@
 import type { D1Like } from './db.ts';
 
 /** What Cloudflare passes each function: the request, plus the D1 binding and secret from the Pages settings. */
-export type StatsEnv = { DB?: D1Like; STATS_SECRET?: string };
-export type StatsContext = { request: Request; env: StatsEnv };
+export type StatsEnv = { DB?: D1Like; STATS_SECRET?: string; FAMILY_PASSCODE?: string };
+export type StatsContext = { request: Request; env: StatsEnv; params?: Record<string, string | string[]> };
 
 export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });

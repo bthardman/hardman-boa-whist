@@ -1,30 +1,33 @@
 <script lang="ts">
   import { onMount, onDestroy, afterUpdate } from 'svelte';
-  import { gameState, roomId, localPlayer, introDone } from '../store';
+  import { gameState, roomId, localPlayer, localSocketId, introDone } from '../store';
   import { get } from 'svelte/store';
   import { displayName, isSeated } from '../../shared/players';
   import { getPlayerAvatarUrl } from '../avatarUtils';
-  import { AvatarChoice, MAX_PLAYERS } from '../../shared/types';
+  import { MAX_PLAYERS } from '../../shared/types';
   import type { Player } from '../../shared/types';
   import { socket } from '../socket';
-  import { familyFaces, getAvatarData, getPlayerName } from '../avatarData';
+  import { familyFaces, getAvatarData } from '../avatarData';
+  import { asMe, isElsewhere, looksSame, me, nameOfMe, sitDown, sittingOut, standUp } from '../utils/me';
+  import { askingSolo } from '../offline/offlineGame';
   import { registerErrorHandler } from '../utils/socketHandlers';
   import { soundEffects } from '../utils/soundEffects';
   import { showToast } from '../utils/toast';
-  import { backToTable, openPage, page } from '../utils/pages';
-  import { appCopy } from '../utils/savedApp';
+  import { openPage, page } from '../utils/pages';
   import SettingsSheet from './SettingsSheet.svelte';
-  import BotsSheet from './BotsSheet.svelte';
   import GuestSheet from './GuestSheet.svelte';
+  import Plaza from './Plaza.svelte';
+  import ProfileSheet from './ProfileSheet.svelte';
   import StatsSheet from './StatsSheet.svelte';
   import Icon from './ui/Icon.svelte';
 
   let settingsOpen = false;
   let guestOpen = false;
+  let profileOpen = false;
   let statsOpen = false;
 
   // ---------------------------------------------------------------------------
-  // Intro: tap the logo -> logo burst with flying faces -> logo docks -> seats appear
+  // Intro: tap the logo -> logo burst with flying faces -> logo docks -> everyone drops in
   // ---------------------------------------------------------------------------
   type IntroStage = 'pending' | 'pending_shrink' | 'splash' | 'dock' | 'seats' | 'done';
   let introStage: IntroStage = get(introDone) ? 'done' : 'pending';
@@ -111,104 +114,62 @@
   // ---------------------------------------------------------------------------
   // Seats
   // ---------------------------------------------------------------------------
-  const preferredAvatarCookie = 'preferredAvatarChoice';
-  let restoredPreferredAvatar = false;
-
-  function setPreferredAvatarCookie(avatarChoice: AvatarChoice) {
-    const maxAge = 60 * 60 * 24 * 365;
-    document.cookie = `${preferredAvatarCookie}=${encodeURIComponent(avatarChoice)}; Max-Age=${maxAge}; Path=/; SameSite=Lax`;
-  }
-
-  function getPreferredAvatarFromCookie(): AvatarChoice | null {
-    const prefix = `${preferredAvatarCookie}=`;
-    const raw = document.cookie
-      .split(';')
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(prefix));
-    if (!raw) return null;
-    const value = decodeURIComponent(raw.slice(prefix.length)) as AvatarChoice;
-    return familyFaces.includes(value) ? value : null;
-  }
-
-  // Sit back down as the person you last played as, if that seat is free (not for guests).
-  $: if ($localPlayer && $gameState && !restoredPreferredAvatar) {
-    restoredPreferredAvatar = true;
-    const preferred = getPreferredAvatarFromCookie();
-    const unseated = $localPlayer.selectedAvatar === AvatarChoice.UNDEFINED && !$localPlayer.guestName;
-    if (preferred && unseated && !ownerOf(preferred) && !$gameState.practising?.includes(preferred)) {
-      socket.emit('select_avatar', { roomId: $roomId, avatarChoice: preferred });
-    }
-  }
-
   $: offline = $page === 'offline';
   $: players = $gameState?.players ?? [];
   $: seatedCount = players.filter(isSeated).length;
-  $: mySeat = $localPlayer?.selectedAvatar ?? AvatarChoice.UNDEFINED;
-  $: myGuestName = $localPlayer?.guestName;
   $: iAmSeated = !!$localPlayer && isSeated($localPlayer);
-  $: guests = players.filter((p) => p.guestName);
-  $: tableFull = seatedCount >= MAX_PLAYERS && !iAmSeated;
-  $: anyPersonSeated = players.some((p) => !p.isBot && isSeated(p));
-  $: canStart = seatedCount >= 2 && anyPersonSeated && iAmSeated;
-  $: bots = players.filter((p) => p.isBot);
-  $: difficultyLabel = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }[$gameState?.botDifficulty ?? 'medium'];
-  let botsOpen = false;
+  $: seated = players.filter(isSeated);
+  $: solo = iAmSeated && seatedCount === 1;
   $: target = $gameState?.winningScore ?? 5;
   $: paceLabel = $gameState?.gameSpeed === 'slow' ? 'Relaxed pace' : $gameState?.gameSpeed === 'fast' ? 'Quick pace' : 'Normal pace';
 
-  // Reads the store directly rather than the reactive `players` variable: this is also called from
-  // the "restore my last avatar" block, which can run before `players` has been assigned.
-  function ownerOf(avatarChoice: AvatarChoice) {
-    return ($gameState?.players ?? []).find((p) => p.selectedAvatar === avatarChoice);
+  // This device remembers who uses it, so you join as soon as you're past the logo (and again if your
+  // name or photo changes, or after losing the connection). One try each time something changes, so
+  // a refusal is never repeated.
+  $: elsewhere = !!$me && isElsewhere($me, $gameState);
+  $: full = !iAmSeated && seatedCount >= MAX_PLAYERS;
+  let lastTry = '';
+  $: if (!seatsHidden && $localPlayer && !offline) {
+    const now = asMe($localPlayer);
+    if (!$me || $sittingOut || elsewhere || full || looksSame(now, $me)) lastTry = '';
+    else {
+      const attempt = JSON.stringify([$localSocketId, $roomId, now, $me]);
+      if (attempt !== lastTry) {
+        lastTry = attempt;
+        sitDown($roomId, $me);
+      }
+    }
+  }
+  $: if ($sittingOut && iAmSeated && !offline) standUp($roomId);
+
+  // First time on this device: ask who it is.
+  let asked = false;
+  $: if (!seatsHidden && $localPlayer && !$me && !iAmSeated && !asked) {
+    asked = true;
+    profileOpen = true;
   }
 
-  function tileState(avatarChoice: AvatarChoice, _deps: unknown): 'mine' | 'taken' | 'offline' | 'practising' | 'free' {
-    const owner = ownerOf(avatarChoice);
-    if (!owner) return $gameState?.practising?.includes(avatarChoice) ? 'practising' : 'free';
-    if (owner.playerId === $localPlayer?.playerId) return 'mine';
-    return owner.disconnected ? 'offline' : 'taken';
+  function join() {
+    if (!$me || elsewhere) profileOpen = true;
+    else sittingOut.set(false);
   }
 
-  function toggleSeat(avatarChoice: AvatarChoice) {
-    if (introPlaying || !$localPlayer) return;
-    const state = tileState(avatarChoice, players);
-    if (state === 'mine') {
-      socket.emit('select_avatar', { roomId: $roomId, avatarChoice: AvatarChoice.UNDEFINED });
-      return;
-    }
-    if (state === 'practising') {
-      showToast(`${getPlayerName(avatarChoice)} is practising against the computer.`);
-      return;
-    }
-    if (state !== 'free') {
-      showToast(`${getPlayerName(avatarChoice)} is already taken.`);
-      return;
-    }
-    if (tableFull) {
-      showToast(`The table is full — ${MAX_PLAYERS} players max.`);
-      return;
-    }
-    socket.emit('select_avatar', { roomId: $roomId, avatarChoice });
-    setPreferredAvatarCookie(avatarChoice);
-    soundEffects.playAvatarSelect();
-  }
+  $: status = elsewhere && $me
+    ? `${nameOfMe($me)} is already here on another device.`
+    : full
+      ? 'The table is full. You can watch the game.'
+      : !seatedCount
+        ? "Nobody's here yet."
+        : solo
+          ? "You're first here! Wait for the family, or press Play to practice."
+          : '';
 
-  function openGuestSheet() {
-    if (introPlaying) return;
-    if (tableFull) {
-      showToast(`The table is full — ${MAX_PLAYERS} players max.`);
-      return;
-    }
-    guestOpen = true;
-  }
-
-  function leaveGuestSeat() {
-    socket.emit('select_avatar', { roomId: $roomId, avatarChoice: AvatarChoice.UNDEFINED });
-  }
-
-  function startGame() {
-    if (introPlaying || !canStart || countdown) return;
-    socket.emit('start_game', { roomId: $roomId });
+  /** With other people here, deal everyone in. On your own, play the computer. */
+  function play() {
+    if (introPlaying || countdown) return;
+    if (!iAmSeated) join();
+    else if (solo) askingSolo.set(true);
+    else socket.emit('start_game', { roomId: $roomId });
   }
 
   // ---------------------------------------------------------------------------
@@ -224,7 +185,7 @@
     countdownId = countdown.id;
     countdownStartedAt = Date.now(); // local clock, so phones with the wrong time still count properly
     countdownNow = countdownStartedAt;
-    settingsOpen = guestOpen = statsOpen = false;
+    settingsOpen = guestOpen = statsOpen = profileOpen = false;
     soundEffects.playGameStart();
     if (countdownTimer) clearInterval(countdownTimer);
     countdownTimer = setInterval(() => (countdownNow = Date.now()), 100);
@@ -240,13 +201,10 @@
     socket.emit('cancel_start', { roomId: $roomId });
   }
 
-  $: startLabel = canStart
-    ? `Start game with ${seatedCount} players`
-    : !iAmSeated
-      ? 'Tap your picture to join'
-      : seatedCount === 1
-        ? offline ? 'Add a computer player' : 'Add a player or a computer'
-        : 'Waiting for players';
+  $: startLabel = iAmSeated
+    ? solo ? 'Play' : `Play with ${seatedCount} people`
+    : elsewhere && $me ? `Not ${nameOfMe($me)}?` : full ? 'The table is full' : !$me || $sittingOut ? 'Join the table' : 'Joining…';
+  $: startBlocked = introPlaying || (!iAmSeated && !elsewhere && (full || (!!$me && !$sittingOut)));
 
   const cleanups: Array<() => void> = [];
   onMount(() => {
@@ -264,7 +222,7 @@
   });
 </script>
 
-<div class="lobby stage-{introStage}" style="--guest-row: {guests.length ? '3.6rem' : '0px'}">
+<div class="lobby stage-{introStage}">
   {#if introStage === 'pending' || introStage === 'pending_shrink'}
     <div class="intro-layer">
       <button
@@ -301,128 +259,51 @@
     </div>
   {/if}
 
-  <div class="scroll">
-    <header class="brand" class:hidden={chromeHidden}>
-      <img src="/logo/logo.webp" alt="Hardman Boa-Whist" />
-    </header>
-
-    <main class="seats" class:hidden={seatsHidden} aria-labelledby="seats-title">
-      <h1 id="seats-title">{offline ? 'Playing offline' : "Who's playing?"}</h1>
-      <p class="lede">
-        {#if offline && iAmSeated}
-          You're in as {myGuestName ?? getPlayerName(mySeat)}.
-          {$appCopy === 'saved' ? 'No signal needed.' : $appCopy === 'saving' ? 'Still saving the app: stay online a moment.' : 'Keep this page open until you finish.'}
-        {:else if myGuestName}
-          You're in as {myGuestName}.
-        {:else if iAmSeated}
-          You're in as {getPlayerName(mySeat)}. Tap your picture again to give up the seat.
-        {:else}
-          Tap your picture to take a seat.
-          <!-- Once guests are seated, this moves to the end of their row (saves a line on small phones). -->
-          {#if !guests.length}
-            <button type="button" class="link" on:click={openGuestSheet}>Visiting? Join as a guest</button>
-          {/if}
-        {/if}
-      </p>
-
-      {#if $gameState}
-        <ul class="grid">
-          {#each familyFaces as choice, i (choice)}
-            {@const state = tileState(choice, players)}
-            <li style="--i: {i}">
-              <button
-                type="button"
-                class="tile {state}"
-                class:unavailable={state === 'free' && tableFull}
-                aria-pressed={state === 'mine'}
-                aria-label="{getPlayerName(choice)}{state === 'mine' ? ', your seat' : state === 'free' ? ', available' : state === 'practising' ? ', practising' : ', taken'}"
-                data-avatar={choice}
-                data-no-button-sound="true"
-                on:click={() => toggleSeat(choice)}
-              >
-                <span class="photo">
-                  <img src={getAvatarData(choice).avatar1} alt="" loading="lazy" />
-                  {#if state === 'mine'}
-                    <span class="badge you">You</span>
-                  {:else if state === 'taken'}
-                    <span class="badge"><Icon name="check" size={14} /> In</span>
-                  {:else if state === 'offline'}
-                    <span class="badge away"><Icon name="wifi-off" size={13} /> Away</span>
-                  {:else if state === 'practising'}
-                    <span class="badge away">Practising</span>
-                  {/if}
-                </span>
-                <span class="name">{getPlayerName(choice)}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-
-        {#if guests.length}
-          <ul class="guests" aria-label="Guests">
-            {#each guests as g (g.playerId)}
-              {@const mine = g.playerId === $localPlayer?.playerId}
-              <li class="guest-chip" class:mine class:away={g.disconnected}>
-                <img src={getPlayerAvatarUrl(g)} alt="" />
-                <span>{mine ? `${g.guestName} (you)` : g.guestName}</span>
-                {#if mine}
-                  <button type="button" class="leave" aria-label="Give up your seat" on:click={leaveGuestSeat}><Icon name="x" size={14} /></button>
-                {:else if g.disconnected}
-                  <Icon name="wifi-off" size={13} />
-                {/if}
-              </li>
-            {/each}
-            {#if !iAmSeated}
-              <li>
-                <button type="button" class="guest-chip add" on:click={openGuestSheet}><Icon name="plus" size={16} /> Join as a guest</button>
-              </li>
-            {/if}
-          </ul>
-        {/if}
-      {/if}
-    </main>
-
-    {#if $gameState}
-      <div class="controls" class:five={!offline} class:hidden={seatsHidden}>
-        <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (settingsOpen = true)}>
-          <Icon name="settings" size={20} /> Settings
-        </button>
-        <button class="btn btn-ghost bots-btn" type="button" disabled={introPlaying} on:click={() => (botsOpen = true)}>
-          <Icon name="robot" size={20} /> <span class="label-long">Computer players</span><span class="label-short">Computers</span>
-          {#if bots.length}<span class="count num">{bots.length}</span>{/if}
-        </button>
-        {#if !offline}
-          <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (statsOpen = true)}>
-            <Icon name="trophy" size={20} /> Stats
-          </button>
-        {/if}
-        <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => openPage('scoresheet')}>
-          <Icon name="sheet" size={20} /> Scoresheet
-        </button>
-        {#if offline}
-          <button class="btn btn-ghost" type="button" on:click={backToTable}>
-            <Icon name="wifi" size={20} /> Go online
-          </button>
-        {:else}
-          <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => openPage('offline')}>
-            <Icon name="wifi-off" size={20} /> <span class="label-long">Play offline</span><span class="label-short">Offline</span>
-          </button>
-        {/if}
-      </div>
+  <header class="brand" class:hidden={chromeHidden}>
+    <img src="/logo/logo.webp" alt="Hardman Boa-Whist" />
+    {#if $me && !seatsHidden}
+      <button type="button" class="who" aria-label="You're {nameOfMe($me)}. Change your profile" on:click={() => (profileOpen = true)}>
+        {#if iAmSeated && $localPlayer}<img src={getPlayerAvatarUrl($localPlayer)} alt="" />{/if}
+        <span>{nameOfMe($me)}</span>
+        <Icon name="settings" size={16} />
+      </button>
     {/if}
-  </div>
+  </header>
+
+  <main class="seats" class:hidden={seatsHidden} aria-label="Waiting for the game">
+    <p class="lede" role="status">{seatsHidden ? '' : status}</p>
+    <div class="scene">
+      {#if $gameState && !seatsHidden}
+        <Plaza players={seated} myId={$localPlayer?.playerId} />
+      {/if}
+    </div>
+  </main>
+
+  {#if $gameState}
+    <div class="controls" class:hidden={seatsHidden}>
+      <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (settingsOpen = true)}>
+        <Icon name="settings" size={20} /> Settings
+      </button>
+      <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (statsOpen = true)}>
+        <Icon name="trophy" size={20} /> Stats
+      </button>
+      <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => openPage('scoresheet')}>
+        <Icon name="sheet" size={20} /> Scoresheet
+      </button>
+    </div>
+  {/if}
 
   {#if $gameState}
     <footer class="dock" class:hidden={seatsHidden}>
       <div class="rules">
         <span>First to {target} {target === 1 ? 'point' : 'points'}</span>
         <span>{paceLabel}</span>
-        {#if bots.length}
-          <span class="bots-pill">{bots.length} computer {bots.length === 1 ? 'player' : 'players'} · {difficultyLabel}</span>
+        {#if iAmSeated && !solo}
+          <button type="button" class="alone" on:click={() => askingSolo.set(true)}>Practice instead</button>
         {/if}
       </div>
       <div class="dock-row">
-        <button class="btn btn-primary start-button" type="button" data-no-button-sound="true" disabled={!canStart || introPlaying} on:click={startGame}>
+        <button class="btn btn-primary start-button" type="button" data-no-button-sound="true" disabled={startBlocked} on:click={play}>
           {startLabel}
         </button>
       </div>
@@ -451,12 +332,18 @@
     <SettingsSheet context="lobby" on:close={() => (settingsOpen = false)} />
   {/if}
 
-  {#if botsOpen}
-    <BotsSheet on:close={() => (botsOpen = false)} />
-  {/if}
-
   {#if guestOpen}
     <GuestSheet on:close={() => (guestOpen = false)} />
+  {/if}
+
+  {#if profileOpen}
+    <ProfileSheet
+      on:close={() => (profileOpen = false)}
+      on:guest={() => {
+        profileOpen = false;
+        guestOpen = true;
+      }}
+    />
   {/if}
 
   {#if statsOpen}
@@ -469,229 +356,72 @@
     position: relative;
     height: 100dvh;
     display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
   }
-  .scroll {
-    overflow-y: auto;
-    padding: max(16px, env(safe-area-inset-top)) 16px 16px;
-  }
 
-  /* ---------- Brand + seats ---------- */
+  /* ---------- Brand + waiting area ---------- */
   .brand {
     display: flex;
-    justify-content: center;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
     transition: opacity 0.55s ease, transform 0.55s var(--ease-out);
   }
-  .brand img {
-    width: clamp(180px, 42vw, 300px);
+  .brand > img {
+    width: clamp(110px, 20vh, 190px);
     height: auto;
-    filter: drop-shadow(0 10px 24px rgba(3, 14, 24, 0.45));
+    filter: drop-shadow(0 6px 14px rgba(3, 14, 24, 0.45));
   }
-  .seats {
-    width: min(100%, 760px);
-    margin: clamp(0.75rem, 3vh, 2rem) auto 0;
-    text-align: center;
-  }
-  h1 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-weight: 800;
-    font-size: clamp(2.2rem, 7vw, 3.2rem);
-    line-height: 1;
-    letter-spacing: 0.005em;
-    color: var(--on-felt);
-  }
-  .lede {
-    margin: 0.5rem auto 1.4rem;
-    max-width: 34ch;
-    color: var(--on-felt-muted);
-  }
-  .link {
-    padding: 0.15rem 0;
-    border: 0;
-    background: none;
-    color: var(--ice);
-    font-weight: 700;
-    white-space: nowrap;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    cursor: pointer;
-  }
-  .grid {
-    list-style: none;
-    /* Keep both rows on screen on short phones and laptops, at any text size (and leave room for any guests). */
-    width: min(100%, max(240px, calc((100dvh - 25rem - var(--guest-row) * 1.4) * 1.45)));
-    margin: 0 auto;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: clamp(10px, 2.5vw, 20px);
-  }
-  .tile {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
+  .who {
+    display: inline-flex;
     align-items: center;
     gap: 0.45rem;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-    touch-action: manipulation;
-    color: var(--on-felt);
-  }
-  .photo {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1;
-    border-radius: 28%;
-    background: linear-gradient(160deg, var(--felt-light), var(--felt-deep));
-    box-shadow:
-      inset 0 0 0 2px rgba(234, 244, 251, 0.12),
-      0 8px 18px rgba(3, 14, 24, 0.35);
-    transition: transform 180ms var(--ease-out), box-shadow 180ms, filter 180ms;
-  }
-  .photo img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: inherit;
-  }
-  .tile:hover .photo {
-    transform: translateY(-3px);
-  }
-  .tile:active .photo {
-    transform: scale(0.96);
-  }
-  .tile.mine .photo {
-    box-shadow:
-      0 0 0 4px var(--ice),
-      0 0 0 9px rgba(143, 221, 251, 0.25),
-      0 12px 28px rgba(79, 195, 239, 0.4);
-  }
-  .tile.taken .photo,
-  .tile.offline .photo {
-    box-shadow:
-      0 0 0 3px rgba(234, 244, 251, 0.75),
-      0 8px 18px rgba(3, 14, 24, 0.35);
-  }
-  .tile.offline .photo img {
-    filter: grayscale(1) brightness(0.7);
-  }
-  .tile.taken,
-  .tile.offline {
-    cursor: default;
-  }
-  .tile.unavailable .photo {
-    filter: brightness(0.5) saturate(0.4);
-  }
-  .badge {
-    position: absolute;
-    left: 50%;
-    bottom: -10px;
-    transform: translateX(-50%);
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 0.15rem 0.6rem;
-    border-radius: 999px;
-    background: var(--paper);
-    color: var(--ink);
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: 0.95rem;
-    line-height: 1.2;
-    white-space: nowrap;
-    box-shadow: var(--shadow-chip);
-  }
-  .badge.you {
-    background: var(--ice);
-  }
-  .badge.away {
-    background: #5d7186;
-    color: var(--on-felt);
-  }
-  .grid li {
-    container-type: inline-size;
-  }
-  .name {
-    margin-top: 0.35rem;
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: clamp(1.05rem, 3.6vw, 1.35rem);
-    /* Never wider than the face, so names don't run together when the faces shrink to fit. */
-    font-size: min(clamp(1.05rem, 3.6vw, 1.35rem), 28cqi);
-    line-height: 1.1;
-  }
-  .tile.mine .name {
-    color: var(--ice);
-  }
-
-  /* ---------- Guests ---------- */
-  .guests {
-    list-style: none;
-    margin: 1rem 0 0;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-  }
-  .guest-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    min-height: 40px;
-    padding: 4px 12px 4px 4px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px 12px 4px 5px;
+    border: 1.5px solid rgba(234, 244, 251, 0.25);
     border-radius: 999px;
     background: rgba(4, 16, 27, 0.45);
-    box-shadow: inset 0 0 0 1.5px rgba(234, 244, 251, 0.3);
     font-family: var(--font-display);
     font-weight: 700;
     font-size: 1.15rem;
-    line-height: 1;
+    cursor: pointer;
   }
-  .guest-chip img {
-    width: 32px;
-    height: 32px;
+  .who:hover {
+    border-color: var(--ice);
+  }
+  .who span {
+    padding-left: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .who img {
+    width: 34px;
+    height: 34px;
     border-radius: 50%;
+    object-fit: cover;
+    background: var(--felt-light);
   }
-  .guest-chip.mine {
-    padding-right: 4px;
-    box-shadow: inset 0 0 0 2px var(--ice);
-    color: var(--ice);
+  .seats {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+    padding: 0 10px;
+    transition: opacity 0.4s;
   }
-  .guest-chip.away {
+  .lede {
+    margin: 0.3rem auto 0.2rem;
+    min-height: 1.4em;
+    text-align: center;
+    line-height: 1.3;
     color: var(--on-felt-muted);
   }
-  .guest-chip.away img {
-    filter: grayscale(1) brightness(0.7);
-  }
-  .guest-chip.add {
-    padding: 4px 14px 4px 10px;
-    border: 1.5px dashed rgba(143, 221, 251, 0.6);
-    box-shadow: none;
-    background: transparent;
-    color: var(--ice);
-    cursor: pointer;
-  }
-  .guest-chip.add:hover {
-    background: rgba(143, 221, 251, 0.12);
-  }
-  .leave {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 0;
-    border-radius: 50%;
-    background: rgba(143, 221, 251, 0.18);
-    color: var(--ice);
-    cursor: pointer;
-  }
-  .leave:hover {
-    background: rgba(143, 221, 251, 0.32);
+  .scene {
+    min-height: 0;
   }
 
   /* ---------- Dock ---------- */
@@ -715,6 +445,16 @@
     border-radius: 999px;
     background: rgba(4, 16, 27, 0.45);
   }
+  .alone {
+    padding: 0.15rem 0.65rem;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(143, 221, 251, 0.18);
+    color: var(--ice);
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
   .dock-row {
     display: flex;
     gap: 10px;
@@ -722,13 +462,13 @@
     width: min(100%, 460px);
     margin: 0 auto;
   }
-  /* Settings and computer players: under the faces (portrait) or under the logo (landscape). */
   .controls {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: 10px;
-    margin: clamp(1rem, 3vh, 1.6rem) auto 0;
+    margin: 0.8rem auto 0;
+    padding: 0 16px;
     transition: opacity 0.6s ease, transform 0.6s var(--ease-out);
   }
   .controls .btn {
@@ -736,18 +476,6 @@
     padding: 0 1rem;
     font-size: 1.1rem;
     white-space: nowrap;
-  }
-  .bots-btn .count {
-    display: grid;
-    place-items: center;
-    min-width: 22px;
-    height: 22px;
-    padding: 0 5px;
-    border-radius: 999px;
-    background: var(--ice);
-    color: var(--ink);
-    font-size: 0.85rem;
-    line-height: 1;
   }
   .start-button {
     flex: 1;
@@ -837,10 +565,6 @@
   }
   .brand.hidden {
     transform: translateY(50px) scale(0.86);
-  }
-  .stage-seats .grid li {
-    animation: seat-in 520ms var(--ease-out) both;
-    animation-delay: calc(var(--i) * 55ms);
   }
   @keyframes seat-in {
     from {
@@ -957,185 +681,73 @@
     }
   }
 
-  @media (min-width: 760px) {
-    .grid {
-      gap: 24px 28px;
-    }
-  }
-  .label-short {
-    display: none;
-  }
-  /* Narrow phones: the buttons on one row, icon above the label, with the short label for computer players
-     (the button already shows how many there are). */
+  /* Narrow phones: the buttons on one row, icon above the label. */
   @media (max-width: 520px) {
     .controls {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 7px;
-    }
-    .controls.five {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 5px;
-    }
-    .controls.five .btn {
-      font-size: min(0.95rem, 3.7vw);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      width: 100%;
     }
     .controls .btn {
-      position: relative;
       flex-direction: column;
       gap: 0.1rem;
       min-height: 48px;
       padding: 0.25rem 0;
       border-radius: 14px;
-      font-size: min(0.95rem, 4.3vw);
+      font-size: min(1rem, 5vw);
       line-height: 1.05;
       letter-spacing: 0;
     }
-    .bots-btn .count {
-      position: absolute;
-      top: -7px;
-      right: -7px;
-    }
-    .label-long,
-    .bots-pill {
-      display: none;
-    }
-    .label-short {
-      display: inline;
-    }
   }
-  /* Short phones (e.g. iPhone SE): a smaller logo and tighter spacing, so the faces keep their size. */
-  @media (orientation: portrait) and (max-height: 760px) {
-    .brand img {
-      width: 140px;
-    }
-    .seats {
-      margin-top: 0.5rem;
-    }
-    h1 {
-      font-size: 2rem;
-    }
-    .lede {
-      margin-bottom: 0.8rem;
-    }
-    .guests {
-      margin-top: 0.6rem;
-    }
-    .guest-chip {
-      min-height: 36px;
-      font-size: 1.05rem;
-    }
-    .guest-chip img {
-      width: 28px;
-      height: 28px;
-    }
-    .controls {
-      margin-top: 0.9rem;
-    }
-  }
-
-  /* Landscape (tablets and sideways phones): logo on the left, faces on the right, so everything fits without scrolling. */
-  @media (orientation: landscape) and (min-width: 640px) {
-    .scroll {
-      display: grid;
-      grid-template-columns: minmax(0, 34%) minmax(0, 620px);
+  /* Sideways phones: everything else on the left, so the table gets the full height. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .lobby {
+      grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
       grid-template-areas:
         'brand seats'
-        'controls seats';
-      grid-template-rows: 1fr 1fr;
-      justify-content: center;
-      align-content: center;
-      column-gap: clamp(24px, 5vw, 72px);
+        'controls seats'
+        'dock seats';
     }
     .brand {
       grid-area: brand;
-      align-self: end;
     }
-    .brand img {
-      width: min(100%, 360px);
-    }
-    .controls {
-      grid-area: controls;
-      align-self: start;
-      flex-direction: column;
-      align-items: center;
-      margin: clamp(0.8rem, 3vh, 1.6rem) 0 0;
-    }
-    .controls .btn {
-      min-width: min(100%, 240px);
+    .brand > img {
+      width: 120px;
     }
     .seats {
       grid-area: seats;
-      align-self: center;
-      margin: 0;
+      padding: 8px max(10px, env(safe-area-inset-right)) 8px 0;
     }
-    h1 {
-      font-size: clamp(2rem, 7vh, 3rem);
-    }
-    .lede {
-      margin-bottom: clamp(0.8rem, 3vh, 1.4rem);
-    }
-    /* Two rows of faces sized to the height left over beside the dock and heading. */
-    .grid {
-      width: min(100%, calc((100dvh - 420px - var(--guest-row)) * 2));
-      gap: clamp(10px, 2vh, 20px) clamp(12px, 2vw, 24px);
+    .dock {
+      grid-area: dock;
+      padding-top: 6px;
+      padding-bottom: max(12px, env(safe-area-inset-bottom));
+      background: none;
     }
     .rules {
       margin-bottom: 0.5rem;
     }
-  }
-  @media (max-height: 520px) and (orientation: landscape) {
-    .brand img {
-      width: 150px;
-    }
-    .grid {
-      width: min(100%, 720px);
-      grid-template-columns: repeat(8, minmax(0, 1fr));
-    }
-    h1 {
-      font-size: 2rem;
-    }
-    .lede {
-      margin-bottom: 0.8rem;
-    }
-  }
-  /* Sideways phones: the buttons in two rows under the logo. */
-  @media (orientation: landscape) and (max-height: 520px) {
     .controls {
+      grid-area: controls;
+      align-self: center;
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-      width: min(100%, 420px);
-      margin-left: auto;
-      margin-right: auto;
-    }
-    .controls.five {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .controls.five .btn {
-      font-size: min(1rem, 2.1vw);
+      gap: 8px;
+      width: 100%;
+      margin: 0;
     }
     .controls .btn {
       position: relative;
       flex-direction: column;
       gap: 0.1rem;
       min-width: 0;
-      min-height: 54px;
-      padding: 0.35rem 0.3rem;
+      min-height: 50px;
+      padding: 0.3rem;
       border-radius: 16px;
-      font-size: 1rem;
+      font-size: min(1rem, 2.1vw);
       line-height: 1.05;
-    }
-    .bots-btn .count {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-    }
-    .label-long {
-      display: none;
-    }
-    .label-short {
-      display: inline;
     }
   }
 </style>

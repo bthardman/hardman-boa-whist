@@ -6,12 +6,14 @@ import { onRequestPost } from '../functions/api/games.ts';
 import { onRequestGet } from '../functions/api/stats.ts';
 import { onRequestPost as onLocalGame } from '../functions/api/local-games.ts';
 import * as settingsApi from '../functions/api/settings.ts';
+import * as profilesApi from '../functions/api/profiles.ts';
+import { onRequestGet as onPicture } from '../functions/api/pictures/[id].ts';
 import { sqliteD1 } from './sqliteD1.ts';
 
 export type LocalStatsServer = { url: string; close(): Promise<void> };
 
-export async function startLocalStatsServer(options: { secret: string; port?: number; file?: string }): Promise<LocalStatsServer> {
-  const env = { DB: sqliteD1(options.file), STATS_SECRET: options.secret };
+export async function startLocalStatsServer(options: { secret: string; passcode?: string; port?: number; file?: string }): Promise<LocalStatsServer> {
+  const env = { DB: sqliteD1(options.file), STATS_SECRET: options.secret, FAMILY_PASSCODE: options.passcode };
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -28,6 +30,10 @@ export async function startLocalStatsServer(options: { secret: string; port?: nu
     else if (path === '/api/stats' && req.method === 'GET') response = await onRequestGet({ request, env });
     else if (path === '/api/settings' && req.method === 'GET') response = await settingsApi.onRequestGet({ request, env });
     else if (path === '/api/settings' && req.method === 'PUT') response = await settingsApi.onRequestPut({ request, env });
+    else if (path === '/api/profiles' && req.method === 'GET') response = await profilesApi.onRequestGet({ request, env });
+    else if (path === '/api/profiles' && req.method === 'PUT') response = await profilesApi.onRequestPut({ request, env });
+    else if (path === '/api/profiles' && req.method === 'DELETE') response = await profilesApi.onRequestDelete({ request, env });
+    else if (path.startsWith('/api/pictures/')) response = await onPicture({ request, env, params: { id: path.slice('/api/pictures/'.length) } });
     else response = new Response('Not found', { status: 404 });
     res.writeHead(response.status, Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));

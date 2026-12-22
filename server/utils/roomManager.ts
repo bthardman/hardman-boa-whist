@@ -88,6 +88,10 @@ export class RoomManager {
     return room.players.filter(isSeated).length >= 2;
   }
 
+  isProfileTaken(room: GameState, profileId: string, excludePlayerId: string): boolean {
+    return room.players.some((p) => p.playerId !== excludePlayerId && p.profile?.id === profileId);
+  }
+
   isAvatarTaken(room: GameState, avatarChoice: AvatarChoice, excludePlayerId: string): boolean {
     if (avatarChoice === AvatarChoice.UNDEFINED) return false;
     return room.players.some(
