@@ -214,15 +214,21 @@ export function parseGameRecord(body: unknown): GameRecord | null {
   };
 }
 
-const LOCAL_GAME_MAX_AGE_MS = 60 * 24 * 3600_000;
+const DEVICE_GAME_MAX_AGE_MS = 60 * 24 * 3600_000;
 
-/** Checks a scoresheet game: only real family members and guests, each once, and recently played. */
-export function parseLocalGame(body: unknown, now: number): GameRecord | null {
+/**
+ * Checks a game sent straight from someone's phone: one scored on the scoresheet (only family members
+ * and guests), or one played offline (one person, the rest computer players). Recent, with nobody twice.
+ */
+export function parseDeviceGame(body: unknown, now: number): GameRecord | null {
   const game = parseGameRecord(body);
-  if (!game || game.kind !== 'local' || game.botDifficulty !== null) return null;
-  if (game.endedAt > now + 10 * 60_000 || game.endedAt < now - LOCAL_GAME_MAX_AGE_MS) return null;
+  if (!game || game.kind === 'family') return null;
+  if (game.endedAt > now + 10 * 60_000 || game.endedAt < now - DEVICE_GAME_MAX_AGE_MS) return null;
+  const people = game.players.filter((p) => p.kind !== 'bot').length;
+  const rightTable = game.kind === 'local' ? people === game.players.length && !game.botDifficulty : people === 1 && !!game.botDifficulty;
+  if (!rightTable) return null;
   const faces = new Set<string>(Object.values(AvatarChoice).filter((a) => a !== AvatarChoice.UNDEFINED));
-  const known = game.players.every((p) => (p.kind === 'family' ? faces.has(p.key) : p.kind === 'guest' && p.key.startsWith('guest:')));
+  const known = game.players.every((p) => (p.kind === 'family' ? faces.has(p.key) : p.key.startsWith(`${p.kind}:`)));
   const keys = new Set(game.players.map((p) => p.key));
   return known && keys.size === game.players.length && keys.has(game.winnerKey) ? game : null;
 }

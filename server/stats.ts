@@ -1,6 +1,6 @@
 // Stats: tallies each seat's rounds during a game, and reports each finished game to the stats
 // API (a Cloudflare Pages Function backed by D1), retrying for a while if it can't be reached.
-import { randomUUID } from 'crypto';
+import { v4 as uuidv4 } from 'uuid';
 import type { GameState, OwnedCard } from '../shared/types.ts';
 import { BID_SLOTS, highBidFrom, type GameRecord, type GameRecordPlayer, type RecordPlayerKind } from '../shared/stats.ts';
 import { cardValue } from './utils/cardUtils.ts';
@@ -99,7 +99,7 @@ export function buildGameRecord(ctx: Ctx, room: GameState): GameRecord {
   });
   const winnerSeat = room.winner ? room.players.indexOf(room.winner) : -1;
   return {
-    id: randomUUID(),
+    id: uuidv4(),
     endedAt: Date.now(),
     kind: room.isPractice ? 'practice' : 'family',
     winningScore: room.winningScore ?? 5,

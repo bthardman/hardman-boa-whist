@@ -116,7 +116,7 @@ Tap **Stats** in the lobby, or **See everyone's stats** after a game.
 - **Family:** each family member's wins, games and win rate, the bid they make most often ("Usually bids 1"), and any **badges** they've earned. Tap someone to see what their badges mean. Every finished game with two or more people counts, with or without computer players.
 - **Rivals:** head-to-head records: for each pair of family members, who finished higher in the games they both played.
 - Family and Rivals each switch between **Online** and **In person** (games scored on the [scoresheet](#scoresheet-for-real-cards)).
-- **Practice:** the same as Family, for games played alone against the computer, kept separate so practice doesn't inflate anyone's record.
+- **Practice:** the same as Family, for games played alone against the computer (online or offline), kept separate so practice doesn't inflate anyone's record.
 - **Recent:** the last 20 finished games: when, who won, and everyone's final score. Guests appear here by name, but don't get stats of their own.
 
 **Badges** only show the habits someone actually has:
@@ -155,9 +155,23 @@ Computer players show up as **Player 2**, **Player 3** and so on, each with a ro
 
 Computer players don't cheat: they only know their own hand and what has been played in front of everyone.
 
+## Play offline (no signal needed)
+
+You can play the computer with no internet at all, for example on the Underground.
+
+1. **Open the game once while you have signal.** It saves itself to your device (about 3 MB) and says so. After that it opens with no signal, any time. Installing it as an app is a good idea, and on an iPhone or iPad it's the reliable way: Safari can clear the saved copy if you don't open the game for about a week. The installed app keeps its own copy, so open it once with signal after installing.
+2. **Tap Play offline**: in the lobby, or on the screen you get when there's no connection.
+3. Pick your face, choose the computer players and settings, and start. It's the same game with the same computer players.
+
+The game is saved after every move, so you can lock your phone, switch apps or close it and choose **Carry on your offline game** later. It also stands still while it's off screen. Finished games go into your **Practice** stats, waiting on the device until you're back online.
+
+It's one person against the computer: playing with other people needs a connection. A game started online can't be carried on offline, so if you're about to lose signal, start with **Play offline** (it works just as well with signal).
+
+When there's a new version, the app updates itself the next time you open it with signal, never in the middle of an online game.
+
 ## Scoresheet for real cards
 
-Playing in person? Tap **Scoresheet** in the lobby (or on the "waking up" screen: it doesn't need the game server) and one person keeps score.
+Playing in person? Tap **Scoresheet** in the lobby (or on the "waking up" screen: it doesn't need the game server, or any signal once the app is [saved to your device](#play-offline-no-signal-needed)) and one person keeps score.
 
 1. **Seat everyone.** Tap yourself, then everyone clockwise. Add visitors by name, and tap two seats on the table to swap them. Choose the points to win.
 2. **Draw the first dealer.** It's picked at random, and the deal then moves one seat clockwise after every hand.
@@ -220,7 +234,7 @@ STATS_URL=http://localhost:8788 STATS_SECRET=local-stats-secret npm run start-se
 npm test
 ```
 
-This runs the rule tests (bidding, tricks, scoring), the server tests (a real server with real connections: joining, watching, taking over a seat, guests, private games, abandoned games, finished games reaching the stats, and that nobody can act at a table they're not at), the stats tests (storage, totals, streaks, sliders and the other badges, head-to-head, saved table settings, upgrading an older database, and that only the game server can record results) and the computer-player tests. `npm run typecheck` checks the types. GitHub Actions runs both on every push.
+This runs the rule tests (bidding, tricks, scoring), the server tests (a real server with real connections: joining, watching, taking over a seat, guests, private games, abandoned games, finished games reaching the stats, and that nobody can act at a table they're not at), the stats tests (storage, totals, streaks, sliders and the other badges, head-to-head, saved table settings, upgrading an older database, and that only the game server can record online family results) the offline tests (whole games, closing the app after every move and carrying on) and the computer-player tests. `npm run typecheck` checks the types. GitHub Actions runs both on every push.
 
 ### Project layout
 
@@ -233,16 +247,19 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `server/automation.ts` | Turns the server takes: offline players, computer players, abandoned games |
 | `server/tables.ts` | The family table, private practice tables, watchers, taking over a seat |
 | `server/view.ts` | What each device is sent (only its own hand) |
-| `server/identity.ts` | Each device's secret token and the public id everyone else sees |
+| `server/identity.ts`, `server/publicId.ts` | Each device's secret token and the public id everyone else sees |
 | `server/stats.ts` | Tallies each trick and round (sliders, early tricks, bids…) and sends every finished game to the stats API |
 | `server/settings.ts` | Loads and saves the family table's settings, so a restart doesn't reset them |
 | `server/utils/` | Game rules: dealing, follow-suit and trick winners, bidding rules, scoring |
 | `server/bot/` | Computer players: what each one may see, the Easy/Medium/Hard strategies, and the Monte Carlo search |
 | `shared/types.ts` | Types shared by the client and server |
 | `shared/stats.ts` | The finished-game record and the stats the app shows |
-| `functions/api/` | The stats API, run by Cloudflare Pages: `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
+| `functions/api/` | The stats API, run by Cloudflare Pages: `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet and offline play), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
 | `stats/` | Stats storage (Cloudflare D1 / SQLite), plus a local version for tests and `npm run stats-server` |
 | `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats, scoresheet) |
+| `src/offline/` | Offline play: runs the code in `server/` on the device itself, in a background worker, and saves the game |
+| `src/socket.ts` | The app's connection: the game server, or the offline game |
+| `pwa/` | The service worker that keeps a copy of the app on the device, and the build step that lists its files |
 | `src/utils/scoresheet.ts` | The scoresheet's rules: dealing order, bids, points, corrections |
 | `public/` | Card images, player avatars (WebP), fonts, the logo, the app icons and manifest, and `_headers` (how long phones keep each file) |
 
@@ -259,7 +276,7 @@ The front end and the game server are hosted separately, both on free plans:
 
 Both redeploy automatically when `main` changes. In Render, set **Auto-Deploy** to **After CI checks pass** so a failing build never reaches the live game. A deploy restarts the server, which ends any game in progress, so avoid pushing mid-game. Render's free plan puts the server to sleep after 15 minutes with no traffic (an open game keeps it awake). Because the page itself comes from Cloudflare, it loads instantly and shows its own "waking up" screen while the server starts, calling `/awake` to wake it. The Render address still serves the game too, as a fallback.
 
-**Stats** are stored in a free [Cloudflare D1](https://developers.cloudflare.com/d1/) database, next to the front end. The tables are created automatically the first time a game is saved. When a game finishes, the game server sends the result to `POST /api/games` on the Pages site, signed with `STATS_SECRET` so nobody else can post results; it retries for a while if Cloudflare can't be reached. The app reads `GET /api/stats`. The family table's settings are saved the same way (`/api/settings`, also signed). Scoresheet games come straight from someone's phone, which can't keep a secret, so `POST /api/local-games` isn't signed: it can only add or correct in-person games, never online ones, and stops at 300 a month. Databases made before newer stats were added are upgraded automatically. To set it up once:
+**Stats** are stored in a free [Cloudflare D1](https://developers.cloudflare.com/d1/) database, next to the front end. The tables are created automatically the first time a game is saved. When a game finishes, the game server sends the result to `POST /api/games` on the Pages site, signed with `STATS_SECRET` so nobody else can post results; it retries for a while if Cloudflare can't be reached. The app reads `GET /api/stats`. The family table's settings are saved the same way (`/api/settings`, also signed). Scoresheet and offline games come straight from someone's phone, which can't keep a secret, so `POST /api/local-games` isn't signed: it can only add or correct in-person games and add practice games, never touch online family ones, and stops at 300 in-person or 1,000 practice games a month. Databases made before newer stats were added are upgraded automatically. To set it up once:
 
 1. In Cloudflare, go to **Storage & Databases → D1** and create a database (e.g. `boa-whist-stats`).
 2. In the Pages project, go to **Settings → Bindings**, add a **D1 database** binding with the variable name `DB`, and pick that database.

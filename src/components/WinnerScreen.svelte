@@ -1,6 +1,8 @@
 <script lang="ts">
   import { gameState, localPlayer, roomId } from '../store';
   import { socket } from '../socket';
+  import { page } from '../utils/pages';
+  import { localGameStatus } from '../utils/localGames';
   import { getPlayerAvatarUrl } from '../avatarUtils';
   import { displayName } from '../../shared/players';
   import { registerErrorHandler } from '../utils/socketHandlers';
@@ -76,9 +78,13 @@
     <div class="actions">
       <button class="btn btn-primary" type="button" on:click={() => (confirmMode = 'rematch')}>Play again</button>
       <button class="btn btn-ghost" type="button" on:click={() => (confirmMode = 'lobby')}>Back to lobby</button>
-      <button class="stats-link" type="button" on:click={() => (statsOpen = true)}>
-        <Icon name="trophy" size={18} /> See everyone's stats
-      </button>
+      {#if $page === 'offline' && ($localGameStatus === 'waiting' || $localGameStatus === 'saving')}
+        <p class="stats-note">This game goes into your Practice stats when you're back online.</p>
+      {:else}
+        <button class="stats-link" type="button" on:click={() => (statsOpen = true)}>
+          <Icon name="trophy" size={18} /> See everyone's stats
+        </button>
+      {/if}
     </div>
   </div>
 
@@ -95,7 +101,7 @@
           {#if confirmMode === 'rematch'}
             A new game starts straight away with the same players. Scores go back to zero.
           {:else}
-            Everyone returns to the lobby and scores go back to zero.
+            {$page === 'offline' ? 'You go' : 'Everyone goes'} back to the lobby and scores go back to zero.
           {/if}
         </p>
         <div class="confirm-actions">
@@ -230,6 +236,12 @@
   }
   .actions .btn {
     padding: 0 0.8rem;
+  }
+  .stats-note {
+    grid-column: 1 / -1;
+    margin: 0;
+    text-align: center;
+    color: var(--on-felt-muted);
   }
   .stats-link {
     grid-column: 1 / -1;

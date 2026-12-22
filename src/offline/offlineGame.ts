@@ -1,0 +1,69 @@
+// Playing offline: starts the game on this device (in a background worker), saves it after every
+// move, and pauses it while the app isn't on screen.
+import { readonly, writable } from 'svelte/store';
+import { roomId } from '../store';
+import { connectOffline, disconnectOffline } from '../socket';
+import { saveOfflineGame } from '../utils/localGames';
+import { showToast } from '../utils/toast';
+import { hasGameInProgress, offlineRoomId, parseSaved } from './saved';
+import type { FromWorker, ToWorker } from './worker';
+
+const KEY = 'boa_whist_offline_game';
+function readSaved() {
+  try {
+    return parseSaved(localStorage.getItem(KEY));
+  } catch {
+    return null; // storage blocked
+  }
+}
+
+const inProgress = writable(typeof localStorage !== 'undefined' && hasGameInProgress(readSaved()));
+/** There's an offline game part-way through, ready to carry on. */
+export const offlineGameInProgress = readonly(inProgress);
+
+let worker: Worker | null = null;
+const tell = (message: ToWorker) => worker?.postMessage(message);
+const onVisibility = () => tell({ type: document.visibilityState === 'visible' ? 'resume' : 'pause' });
+
+/** `onFail` is called if the game can't run here (e.g. a very old browser). */
+export function startOfflineGame(onFail: () => void): void {
+  if (worker) return;
+  const saved = readSaved();
+  try {
+    worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    onFail();
+    return;
+  }
+  const mine = worker;
+  let warned = false;
+  mine.onerror = () => {
+    if (worker === mine) onFail();
+  };
+  tell({ type: 'start', saved });
+  roomId.set(offlineRoomId(saved));
+  const deliver = connectOffline({ emit: (event, data) => tell({ type: 'event', event, data }) });
+  mine.onmessage = ({ data: message }: MessageEvent<FromWorker>) => {
+    if (worker !== mine) return;
+    if (message.type === 'event') deliver(message.event, message.data);
+    else if (message.type === 'finished') saveOfflineGame(message.game);
+    else {
+      try {
+        localStorage.setItem(KEY, message.saved);
+      } catch {
+        if (!warned) showToast("This browser won't let the game be saved, so keep this page open until you finish.", 'error');
+        warned = true;
+      }
+    }
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+}
+
+export function stopOfflineGame(): void {
+  if (!worker) return;
+  document.removeEventListener('visibilitychange', onVisibility);
+  worker.terminate();
+  worker = null;
+  disconnectOffline();
+  inProgress.set(hasGameInProgress(readSaved()));
+}

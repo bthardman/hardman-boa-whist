@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLocalGame } from '../../shared/stats';
+import { parseDeviceGame } from '../../shared/stats';
 import {
   bidOrder,
   dealerOf,
@@ -131,7 +131,7 @@ describe('scoresheet', () => {
     expect(record.players[0]).toMatchObject({ key: 'brad', place: 1, score: 2, bidTotal: 6, highBids: 1, bidCounts: [0, 0, 1, 0, 1, 0, 0, 0] });
     expect(record.players[1]).toMatchObject({ place: 3, zeroBids: 1, zeroBidsMade: 0 });
     expect(record.players[3]).toMatchObject({ kind: 'guest', name: 'Sam', place: 2 });
-    expect(parseLocalGame(record, now)).toEqual(record); // the stats API accepts it as it is
+    expect(parseDeviceGame(record, now)).toEqual(record); // the stats API accepts it as it is
   });
 
   it('only accepts a sound sheet back from storage', () => {

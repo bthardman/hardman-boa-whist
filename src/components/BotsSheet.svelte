@@ -3,6 +3,7 @@
   import { createEventDispatcher } from 'svelte';
   import { gameState, roomId } from '../store';
   import { socket } from '../socket';
+  import { page } from '../utils/pages';
   import { MAX_PLAYERS } from '../../shared/types';
   import type { BotDifficulty, Player } from '../../shared/types';
   import { displayName, isSeated } from '../../shared/players';
@@ -48,7 +49,13 @@
       <h3 id="bots-title">Computer players</h3>
       <button class="close" type="button" aria-label="Close" on:click={close}><Icon name="close" /></button>
     </header>
-    <p class="intro">Playing on your own? Your game against the computer is private, so the family table stays free.</p>
+    <p class="intro">
+      {#if $page === 'offline'}
+        The computer players run on this device, so they need no signal.
+      {:else}
+        Playing on your own? Your game against the computer is private, so the family table stays free.
+      {/if}
+    </p>
 
     <ul class="bot-list">
       {#each bots as bot (bot.playerId)}

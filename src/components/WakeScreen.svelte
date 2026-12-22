@@ -5,7 +5,8 @@
   import { AvatarChoice } from '../../shared/types';
   import { getAvatarData } from '../avatarData';
   import { serverUrl, socket } from '../socket';
-  import { openScoresheet } from '../utils/scoresheetPage';
+  import { offlineGameInProgress } from '../offline/offlineGame';
+  import { openPage, page } from '../utils/pages';
 
   /** True after a refresh/reconnect mid-session: the server is awake, we're just catching up. */
   export let reconnecting = false;
@@ -31,6 +32,7 @@
   let messageIndex = 0;
   let longWait = false;
   let unreachable = false;
+  let noInternet = !navigator.onLine;
   const timers: ReturnType<typeof setTimeout>[] = [];
   let messageTimer: ReturnType<typeof setInterval> | null = null;
   let stopped = false;
@@ -57,7 +59,7 @@
     timers.push(setTimeout(() => (longWait = true), LONG_WAIT_MS));
     timers.push(setTimeout(() => (unreachable = true), UNREACHABLE_MS));
     messageTimer = setInterval(() => (messageIndex = (messageIndex + 1) % messages.length), 2600);
-    if (!reconnecting) void wakeServer();
+    if (!reconnecting && $page === 'table') void wakeServer();
   });
 
   onDestroy(() => {
@@ -66,6 +68,8 @@
     if (messageTimer) clearInterval(messageTimer);
   });
 </script>
+
+<svelte:window on:online={() => (noInternet = false)} on:offline={() => (noInternet = true)} />
 
 <main class="wake" class:visible aria-busy="true" aria-live="polite">
   {#if visible}
@@ -80,10 +84,16 @@
       <img class="logo" src="/logo/logo.webp" alt="Hardman Boa-Whist" />
     </div>
 
-    {#if unreachable}
+    <div class="words">
+    {#if $page === 'offline'}
+      <p class="message">Dealing you in…</p>
+    {:else if noInternet}
+      <p class="message">No internet connection</p>
+      <p class="hint">You can still play the computer. This carries on by itself when you're back online.</p>
+    {:else if unreachable}
       <p class="message">Can't reach the game server</p>
       <p class="hint">Check your internet connection, then try again.</p>
-      <button class="btn btn-primary" type="button" on:click={() => window.location.reload()}>Try again</button>
+      <button class="btn btn-ghost" type="button" on:click={() => window.location.reload()}>Try again</button>
     {:else}
       <div class="status">
         <span class="spinner" aria-hidden="true"></span>
@@ -95,7 +105,15 @@
         <p class="hint">The game server naps when nobody's playing and can take up to a minute to wake. Nearly there!</p>
       {/if}
     {/if}
-    <button class="cards" type="button" on:click={openScoresheet}>Playing with real cards? Open the scoresheet</button>
+    {#if $page === 'table'}
+      <div class="meanwhile">
+        <button class="btn {noInternet || unreachable ? 'btn-primary' : 'btn-ghost'}" type="button" on:click={() => openPage('offline')}>
+          {$offlineGameInProgress ? 'Carry on your offline game' : 'Play the computer offline'}
+        </button>
+        <button class="cards" type="button" on:click={() => openPage('scoresheet')}>Playing with real cards? Open the scoresheet</button>
+      </div>
+    {/if}
+    </div>
   {/if}
 </main>
 
@@ -110,8 +128,13 @@
     text-align: center;
     overflow: hidden;
   }
+  .words {
+    display: grid;
+    justify-items: center;
+    gap: clamp(0.8rem, 3vh, 1.6rem);
+  }
   .stage {
-    --r: clamp(110px, min(32vw, 26vh), 210px);
+    --r: clamp(100px, min(32vw, 23vh), 210px);
     --face: clamp(40px, min(11vw, 9vh), 72px);
     position: relative;
     width: calc(var(--r) * 2 + var(--face));
@@ -182,6 +205,12 @@
     color: var(--on-felt-muted);
     animation: fade-in 500ms ease-out both;
   }
+  .meanwhile {
+    display: grid;
+    justify-items: center;
+    gap: 0.4rem;
+    animation: fade-in 500ms ease-out both;
+  }
   .cards {
     min-height: 44px;
     border: 0;
@@ -191,7 +220,15 @@
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
-    animation: fade-in 500ms ease-out both;
+  }
+  /* Sideways: the faces on the left, the words on the right. */
+  @media (orientation: landscape) and (max-height: 600px) {
+    .wake {
+      grid-template-columns: auto minmax(0, 340px);
+      align-items: center;
+      gap: 32px;
+      padding: 12px 24px;
+    }
   }
   @keyframes spin {
     to {

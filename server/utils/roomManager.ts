@@ -75,6 +75,11 @@ export class RoomManager {
     return Object.values(this.rooms);
   }
 
+  /** Puts back a room that was saved earlier (offline play). */
+  restoreRoom(room: GameState): void {
+    this.rooms[room.roomId] = room;
+  }
+
   deleteRoom(roomId: string): void {
     delete this.rooms[roomId];
   }

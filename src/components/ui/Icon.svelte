@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Small inline line icons (no icon font / emoji, so they render the same everywhere). */
-  export let name: 'settings' | 'scores' | 'close' | 'crown' | 'check' | 'x' | 'wifi-off' | 'plus' | 'robot' | 'trophy' | 'sheet' | 'table' | 'undo';
+  export let name: 'settings' | 'scores' | 'close' | 'crown' | 'check' | 'x' | 'wifi' | 'wifi-off' | 'plus' | 'robot' | 'trophy' | 'sheet' | 'table' | 'undo';
   export let size = 22;
 </script>
 
@@ -45,6 +45,9 @@
   {:else if name === 'robot'}
     <rect x="4" y="8" width="16" height="11" rx="3" />
     <path d="M12 4v4M9 13h.01M15 13h.01M2 12v3M22 12v3" />
+  {:else if name === 'wifi'}
+    <path d="M8.5 16.5a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 14 0M2 8.8a15 15 0 0 1 20 0" />
+    <circle cx="12" cy="20" r="0.5" fill="currentColor" />
   {:else if name === 'wifi-off'}
     <path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2.4-1.7M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 11 5" />
     <circle cx="12" cy="20" r="0.5" fill="currentColor" />

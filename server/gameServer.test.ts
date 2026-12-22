@@ -7,7 +7,7 @@ import type { GameState } from '../shared/types.ts';
 import type { GameRecord, TableSettings } from '../shared/stats.ts';
 import { FAMILY_ROOM_ID, practiceRoomId } from '../shared/players.ts';
 import { createGameServer, type GameServer, type GameServerOptions } from './gameServer.ts';
-import { publicIdFor } from './identity.ts';
+import { publicIdFor } from './publicId.ts';
 
 // The local stats API needs Node's built-in SQLite (Node 22+).
 const localStats = await import('../stats/localServer.ts').catch(() => null);

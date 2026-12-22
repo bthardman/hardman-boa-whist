@@ -47,6 +47,8 @@ export type Ctx = {
   io: Server;
   rooms: RoomManager;
   timings: Timings;
+  /** The public id for a device's secret token (see publicId.ts; offline play has only one device). */
+  publicIdFor(token: string): string;
   /** Every card played this round, per room: public, used by computer players to remember the play. */
   roundLogs: Map<string, RoundLogEntry[]>;
   /** The pending "3, 2, 1" countdown timer per room. */
@@ -70,7 +72,7 @@ export type Ctx = {
   clearAllTimers(): void;
 };
 
-export function createContext(io: Server, timings: Partial<Timings> = {}): Ctx {
+export function createContext(io: Server, publicIdFor: Ctx['publicIdFor'], timings: Partial<Timings> = {}): Ctx {
   const live = new Set<Timer>();
   // Ignore missing or invalid overrides so a bad env var can't turn a timer into NaN.
   const overrides = Object.fromEntries(
@@ -80,6 +82,7 @@ export function createContext(io: Server, timings: Partial<Timings> = {}): Ctx {
     io,
     rooms: new RoomManager(),
     timings: { ...DEFAULT_TIMINGS, ...overrides },
+    publicIdFor,
     roundLogs: new Map(),
     startTimers: new Map(),
     absentTurns: new Map(),

@@ -5,7 +5,7 @@ import type { BotDifficulty, EmoteId, GameState, OwnedCard, Player } from '../sh
 import { AvatarChoice, EMOTES, MAX_PLAYERS } from '../shared/types.ts';
 import { FAMILY_ROOM_ID, MAX_GUEST_NAME_LENGTH, cleanGuestName, isPracticeRoomId, isSeated } from '../shared/players.ts';
 import type { Ctx, GameSocket } from './context.ts';
-import { isValidRoomId, isValidToken, publicIdFor } from './identity.ts';
+import { isValidRoomId, isValidToken } from './identity.ts';
 import { applyBid, applyPlay, beginGame, beginStartCountdown, cancelStartCountdown, isActive, resetGame, startNextRound, startProblem } from './flow.ts';
 import { autoMove, isAwaitingAbsentPlayer } from './automation.ts';
 import {
@@ -81,7 +81,7 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
   on<{ roomId: unknown; token: unknown }>('join_lobby', ({ roomId: requestedRoom, token }) => {
     if (!isValidRoomId(requestedRoom) || !isValidToken(token)) return;
     let roomId = requestedRoom;
-    const playerId = publicIdFor(token);
+    const playerId = ctx.publicIdFor(token);
     // A practice table that isn't ours (e.g. a tab still holding an old table name), or one that has
     // finished or been tidied away: back to the family table instead.
     if (isPracticeRoomId(roomId) && (!canJoinRoom(roomId, playerId) || !ctx.rooms.getRoom(roomId))) {

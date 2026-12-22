@@ -117,21 +117,23 @@ function insertStatements(db: D1Like, game: GameRecord): D1Statement[] {
 }
 
 /** Far more than anyone plays in 30 days; only there to stop somebody filling the database. */
-const MAX_LOCAL_GAMES_A_MONTH = 300;
+const MAX_GAMES_A_MONTH = { local: 300, practice: 1000 };
 
 /**
- * Stores a scoresheet game. Sending the same game again replaces it, so a correction made after the
- * game was won is kept. Online games can't be changed this way.
+ * Stores a game sent straight from someone's phone. Sending the same scoresheet game again replaces
+ * it, so a correction made after the game was won is kept; nothing else can be changed this way.
  */
-export async function saveLocalGame(db: D1Like, game: GameRecord): Promise<'saved' | 'not-local' | 'full'> {
+export async function saveDeviceGame(db: D1Like, game: GameRecord): Promise<'saved' | 'not-allowed' | 'full'> {
+  if (game.kind === 'family') return 'not-allowed';
   await ensureSchema(db);
   const existing = await db.prepare(`SELECT kind FROM games WHERE id = ?`).bind(game.id).all<{ kind: GameKind }>();
   if (existing.results.length) {
-    if (existing.results[0].kind !== 'local') return 'not-local';
+    if (existing.results[0].kind !== game.kind) return 'not-allowed';
+    if (game.kind === 'practice') return 'saved'; // already have it: the first answer got lost on the way back
   } else {
     const since = Date.now() - 30 * 24 * 3600_000;
-    const count = await db.prepare(`SELECT COUNT(*) AS n FROM games WHERE kind = 'local' AND ended_at > ?`).bind(since).all<{ n: number }>();
-    if (Number(count.results[0]?.n) >= MAX_LOCAL_GAMES_A_MONTH) return 'full';
+    const count = await db.prepare(`SELECT COUNT(*) AS n FROM games WHERE kind = ? AND ended_at > ?`).bind(game.kind, since).all<{ n: number }>();
+    if (Number(count.results[0]?.n) >= MAX_GAMES_A_MONTH[game.kind]) return 'full';
   }
   await db.batch([
     db.prepare(`DELETE FROM game_players WHERE game_id = ?`).bind(game.id),

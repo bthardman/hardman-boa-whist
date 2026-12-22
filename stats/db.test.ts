@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameRecord, GameRecordPlayer } from '../shared/stats.ts';
-import { insertGame, readStats, saveLocalGame, readTableSettings, saveTableSettings } from './db.ts';
+import { insertGame, readStats, saveDeviceGame, readTableSettings, saveTableSettings } from './db.ts';
 import { onRequestPost } from '../functions/api/games.ts';
 import { onRequestGet } from '../functions/api/stats.ts';
 import { onRequestPost as onLocalGame } from '../functions/api/local-games.ts';
@@ -142,9 +142,9 @@ describe.skipIf(!sqlite)('stats storage', () => {
     const db = sqlite!.sqliteD1();
     await insertGame(db, game([player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2)], { id: 'online' }));
     const now = { endedAt: Date.now(), kind: 'local' as const };
-    expect(await saveLocalGame(db, game([player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2), player(2, 'guest:Sam', 0, 3)], { id: 'home', ...now }))).toBe('saved');
-    expect(await saveLocalGame(db, game([player(0, 'brad', 3, 2), player(1, 'rowan', 5, 1)], { id: 'home', ...now }))).toBe('saved');
-    expect(await saveLocalGame(db, game([player(0, 'brad', 0, 2), player(1, 'rowan', 5, 1)], { id: 'online', ...now }))).toBe('not-local');
+    expect(await saveDeviceGame(db, game([player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2), player(2, 'guest:Sam', 0, 3)], { id: 'home', ...now }))).toBe('saved');
+    expect(await saveDeviceGame(db, game([player(0, 'brad', 3, 2), player(1, 'rowan', 5, 1)], { id: 'home', ...now }))).toBe('saved');
+    expect(await saveDeviceGame(db, game([player(0, 'brad', 0, 2), player(1, 'rowan', 5, 1)], { id: 'online', ...now }))).toBe('not-allowed');
 
     const stats = await readStats(db);
     const brad = stats.people.find((p) => p.key === 'brad')!;
@@ -221,9 +221,24 @@ describe.skipIf(!sqlite)('stats API', () => {
     expect(await send({ ...good, players: [player(0, 'brad', 5, 1), player(1, 'bot:Player 2', 3, 2)] })).toBe(400);
     expect(await send({ ...good, players: [player(0, 'brad', 5, 1), player(1, 'brad', 3, 2)] })).toBe(400);
     expect(await send(good)).toBe(201);
-    for (let i = 0; i < 299; i++) await saveLocalGame(env.DB, { ...good, id: `fill-${i}` });
+    for (let i = 0; i < 299; i++) await saveDeviceGame(env.DB, { ...good, id: `fill-${i}` });
     expect(await send({ ...good, id: 'one-too-many' })).toBe(429);
     expect(await send(good)).toBe(201); // corrections still work
+  });
+
+  it('takes practice games played offline, but never changes one it already has', async () => {
+    const env = { DB: sqlite!.sqliteD1(), STATS_SECRET: 'shh-its-a-secret' };
+    const send = (body: unknown) =>
+      onLocalGame({ env, request: new Request('https://example.test/api/local-games', { method: 'POST', body: JSON.stringify(body) }) }).then((r) => r.status);
+    const good = game([player(0, 'brad', 5, 1), player(1, 'bot:Player 2', 3, 2)], { id: 'tube', kind: 'practice', botDifficulty: 'hard', endedAt: Date.now() });
+    expect(await send({ ...good, botDifficulty: null })).toBe(400);
+    expect(await send({ ...good, players: [player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2)] })).toBe(400); // two people isn't practice
+    expect(await send(good)).toBe(201);
+    expect(await send({ ...good, winnerKey: 'bot:Player 2', players: [player(0, 'brad', 0, 2), player(1, 'bot:Player 2', 5, 1)] })).toBe(201);
+    expect(await send({ ...good, kind: 'local', botDifficulty: null, players: [player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2)] })).toBe(409);
+    const stats = await readStats(env.DB);
+    expect(stats.people.find((p) => p.key === 'brad')?.practice).toMatchObject({ games: 1, wins: 1 });
+    expect(stats.people.find((p) => p.key === 'brad')?.family).toBeNull();
   });
 
   it('says so when stats are not set up', async () => {

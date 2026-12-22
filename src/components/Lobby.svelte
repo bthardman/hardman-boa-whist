@@ -11,7 +11,8 @@
   import { registerErrorHandler } from '../utils/socketHandlers';
   import { soundEffects } from '../utils/soundEffects';
   import { showToast } from '../utils/toast';
-  import { openScoresheet } from '../utils/scoresheetPage';
+  import { backToTable, openPage, page } from '../utils/pages';
+  import { appCopy } from '../utils/savedApp';
   import SettingsSheet from './SettingsSheet.svelte';
   import BotsSheet from './BotsSheet.svelte';
   import GuestSheet from './GuestSheet.svelte';
@@ -139,6 +140,7 @@
     }
   }
 
+  $: offline = $page === 'offline';
   $: players = $gameState?.players ?? [];
   $: seatedCount = players.filter(isSeated).length;
   $: mySeat = $localPlayer?.selectedAvatar ?? AvatarChoice.UNDEFINED;
@@ -243,7 +245,7 @@
     : !iAmSeated
       ? 'Tap your picture to join'
       : seatedCount === 1
-        ? 'Add a player or a computer'
+        ? offline ? 'Add a computer player' : 'Add a player or a computer'
         : 'Waiting for players';
 
   const cleanups: Array<() => void> = [];
@@ -305,9 +307,12 @@
     </header>
 
     <main class="seats" class:hidden={seatsHidden} aria-labelledby="seats-title">
-      <h1 id="seats-title">Who's playing?</h1>
+      <h1 id="seats-title">{offline ? 'Playing offline' : "Who's playing?"}</h1>
       <p class="lede">
-        {#if myGuestName}
+        {#if offline && iAmSeated}
+          You're in as {myGuestName ?? getPlayerName(mySeat)}.
+          {$appCopy === 'saved' ? 'No signal needed.' : $appCopy === 'saving' ? 'Still saving the app: stay online a moment.' : 'Keep this page open until you finish.'}
+        {:else if myGuestName}
           You're in as {myGuestName}.
         {:else if iAmSeated}
           You're in as {getPlayerName(mySeat)}. Tap your picture again to give up the seat.
@@ -378,7 +383,7 @@
     </main>
 
     {#if $gameState}
-      <div class="controls" class:hidden={seatsHidden}>
+      <div class="controls" class:five={!offline} class:hidden={seatsHidden}>
         <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (settingsOpen = true)}>
           <Icon name="settings" size={20} /> Settings
         </button>
@@ -386,12 +391,23 @@
           <Icon name="robot" size={20} /> <span class="label-long">Computer players</span><span class="label-short">Computers</span>
           {#if bots.length}<span class="count num">{bots.length}</span>{/if}
         </button>
-        <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (statsOpen = true)}>
-          <Icon name="trophy" size={20} /> Stats
-        </button>
-        <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={openScoresheet}>
+        {#if !offline}
+          <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (statsOpen = true)}>
+            <Icon name="trophy" size={20} /> Stats
+          </button>
+        {/if}
+        <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => openPage('scoresheet')}>
           <Icon name="sheet" size={20} /> Scoresheet
         </button>
+        {#if offline}
+          <button class="btn btn-ghost" type="button" on:click={backToTable}>
+            <Icon name="wifi" size={20} /> Go online
+          </button>
+        {:else}
+          <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => openPage('offline')}>
+            <Icon name="wifi-off" size={20} /> <span class="label-long">Play offline</span><span class="label-short">Offline</span>
+          </button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -949,13 +965,20 @@
   .label-short {
     display: none;
   }
-  /* Narrow phones: the four buttons on one row, icon above the label, with the short label for computer players
+  /* Narrow phones: the buttons on one row, icon above the label, with the short label for computer players
      (the button already shows how many there are). */
   @media (max-width: 520px) {
     .controls {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 7px;
+    }
+    .controls.five {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .controls.five .btn {
+      font-size: min(0.95rem, 3.7vw);
     }
     .controls .btn {
       position: relative;
@@ -1076,7 +1099,7 @@
       margin-bottom: 0.8rem;
     }
   }
-  /* Sideways phones: the buttons two by two under the logo. */
+  /* Sideways phones: the buttons in two rows under the logo. */
   @media (orientation: landscape) and (max-height: 520px) {
     .controls {
       display: grid;
@@ -1085,6 +1108,12 @@
       width: min(100%, 420px);
       margin-left: auto;
       margin-right: auto;
+    }
+    .controls.five {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .controls.five .btn {
+      font-size: min(1rem, 2.1vw);
     }
     .controls .btn {
       position: relative;

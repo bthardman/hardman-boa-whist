@@ -76,10 +76,13 @@ function finishRoundAndAdvanceOrEnd(ctx: Ctx, room: GameState): void {
   }
 
   GameStateMachine.transition(room, 'round_end');
-  room.roundEndsAt = Date.now() + scaleRoomMs(room, ctx.timings.roundSummaryMs);
+  scheduleNextRound(ctx, room);
   broadcastState(ctx, room);
+}
 
-  // Auto-advance after showing the round scores for a while.
+/** Deals the next round after showing the round scores for a while. */
+function scheduleNextRound(ctx: Ctx, room: GameState): void {
+  room.roundEndsAt = Date.now() + scaleRoomMs(room, ctx.timings.roundSummaryMs);
   const roundToAdvance = room.roundNumber;
   afterDelay(ctx, room, ctx.timings.roundSummaryMs, (latest) => {
     if (latest.state !== 'round_end' || latest.roundNumber !== roundToAdvance) return;
@@ -257,7 +260,12 @@ export function applyPlay(ctx: Ctx, room: GameState, playerIndex: number, cardId
     room.currentPlayer = winnerIndex;
   }
   broadcastState(ctx, room);
+  scheduleTrickClear(ctx, room);
+  return null;
+}
 
+/** Leaves the finished trick on the table for a moment, then clears it (or ends the round). */
+function scheduleTrickClear(ctx: Ctx, room: GameState): void {
   const trickRound = room.roundNumber;
   afterDelay(ctx, room, ctx.timings.trickPauseMs, (latest) => {
     if (latest.roundNumber !== trickRound) return;
@@ -269,5 +277,22 @@ export function applyPlay(ctx: Ctx, room: GameState, playerIndex: number, cardId
     }
     broadcastState(ctx, latest);
   });
-  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Pausing (offline play, when the app is put away) and picking a saved game back up
+// ---------------------------------------------------------------------------
+
+/** Stops the clock at every table. Nothing moves until resumeGame. */
+export function pauseGames(ctx: Ctx): void {
+  ctx.clearAllTimers();
+  for (const pending of [ctx.botTurns, ctx.absentTurns, ctx.startTimers, ctx.practiceCleanupTimers, ctx.abandonTimers]) pending.clear();
+}
+
+/** Restarts whatever a table was waiting for when it was paused or saved: a pause between tricks or rounds, or someone's turn. */
+export function resumeGame(ctx: Ctx, room: GameState): void {
+  cancelStartCountdown(ctx, room);
+  if (room.state === 'round_end') scheduleNextRound(ctx, room);
+  if (room.state === 'tricks' && room.currentTrick.length >= room.players.length) scheduleTrickClear(ctx, room);
+  broadcastState(ctx, room); // also gets a computer player thinking, if it's their turn
 }

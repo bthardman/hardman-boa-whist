@@ -1,0 +1,62 @@
+// The app's three places: the online table, playing offline (#offline) and the scoresheet
+// (#scoresheet). The last two have their own address, so they can be bookmarked, survive a refresh,
+// and the phone's Back button leaves them.
+import { get, writable } from 'svelte/store';
+import { AvatarChoice } from '../../shared/types';
+import { FAMILY_ROOM_ID, isSeated } from '../../shared/players';
+import { gameState, introDone, localPlayer, localSocketId, roomId, watching } from '../store';
+import { socket } from '../socket';
+import { startOfflineGame, stopOfflineGame } from '../offline/offlineGame';
+import { showToast } from './toast';
+
+export type Page = 'table' | 'offline' | 'scoresheet';
+const pageFromAddress = (): Page =>
+  window.location.hash === '#offline' ? 'offline' : window.location.hash === '#scoresheet' ? 'scoresheet' : 'table';
+
+export const page = writable<Page>(pageFromAddress());
+
+export function openPage(next: 'offline' | 'scoresheet'): void {
+  window.location.hash = `#${next}`;
+}
+
+export function backToTable(): void {
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+  page.set('table');
+}
+
+/** The other pages don't need the game server: leave the online table so nobody waits for us there. */
+function leaveOnlineTable() {
+  const me = get(localPlayer);
+  if (socket.connected && me && isSeated(me)) {
+    socket.emit('select_avatar', { roomId: get(roomId), avatarChoice: AvatarChoice.UNDEFINED });
+  }
+  socket.disconnect();
+}
+
+let current: Page = 'table';
+/** The online table to go back to. */
+let onlineRoom = FAMILY_ROOM_ID;
+
+page.subscribe((next) => {
+  if (next === current) return;
+  if (current === 'table') {
+    onlineRoom = get(roomId);
+    leaveOnlineTable();
+  } else if (current === 'offline') {
+    stopOfflineGame();
+    roomId.set(onlineRoom);
+  }
+  current = next;
+  gameState.set(undefined);
+  localSocketId.set(undefined);
+  watching.set(false);
+  if (next === 'offline') {
+    introDone.set(true); // straight to the table
+    startOfflineGame(() => {
+      showToast("Offline play doesn't work in this browser. Try updating it.", 'error');
+      backToTable();
+    });
+  } else if (next === 'table') socket.connect();
+});
+
+window.addEventListener('hashchange', () => page.set(pageFromAddress()));

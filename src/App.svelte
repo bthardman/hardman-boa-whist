@@ -6,8 +6,9 @@
   import WinnerScreen from './components/WinnerScreen.svelte';
   import WakeScreen from './components/WakeScreen.svelte';
   import Scoresheet from './components/Scoresheet.svelte';
-  import { scoresheetOpen } from './utils/scoresheetPage';
-  import './utils/localGames'; // sends any finished scoresheet games still waiting for a connection
+  import { openPage, page } from './utils/pages';
+  import { reloadWhen } from './utils/savedApp';
+  import './utils/localGames'; // sends any finished scoresheet and offline games still waiting for a connection
   import { soundEffects } from './utils/soundEffects';
   import { toasts } from './utils/toast';
   import { keepScreenOn } from './utils/prefs'; // also applies the saved text size before anything renders
@@ -22,14 +23,24 @@
   let stopJoinErrors: (() => void) | null = null;
 
   $: if ($localSocketId) everConnected = true;
-  // Coming back from the scoresheet is a fresh start: the server may have gone to sleep meanwhile.
-  $: if ($scoresheetOpen) everConnected = false;
+  // Coming back from another page is a fresh start: the server may have gone to sleep meanwhile.
+  $: if ($page !== 'table') everConnected = false;
   $: phase = $gameState?.state;
   $: inGame = phase === 'bidding' || phase === 'tricks' || phase === 'round_end';
   // Keep the screen on while at the table (playing, watching, the result, seated in the lobby, or scoring),
   // so a phone doesn't go to sleep and drop out of the game.
-  $: atTable = $scoresheetOpen || inGame || phase === 'winner' || (phase === 'lobby' && !!$localPlayer && isSeated($localPlayer));
+  $: atTable = $page === 'scoresheet' || inGame || phase === 'winner' || (phase === 'lobby' && !!$localPlayer && isSeated($localPlayer));
   $: setKeepAwake($keepScreenOn && atTable);
+
+  /** Lost the connection somewhere you'd otherwise just be waiting (not in a game with other people). */
+  $: couldPlayOffline = phase === 'lobby' || !!$gameState?.isPractice;
+
+  // New versions: fine as soon as the page opens, or while it's put away at the lobby, but never during an online game.
+  reloadWhen((untouched) => {
+    const online = $page === 'table';
+    if (online && (inGame || !!$gameState?.startCountdown)) return false;
+    return untouched || (online && phase !== 'winner');
+  });
 
   function onDocumentClick(event: MouseEvent) {
     // Browsers only allow sound after a tap: the first one switches audio on.
@@ -58,7 +69,7 @@
 
 <svelte:document on:click={onDocumentClick} />
 
-{#if $scoresheetOpen}
+{#if $page === 'scoresheet'}
   <Scoresheet />
 {:else if joinBlockedMessage}
   <main class="notice" role="alert">
@@ -78,7 +89,12 @@
 {/if}
 
 {#if $gameState && everConnected && !$localSocketId}
-  <div class="connection" role="status">Reconnecting…</div>
+  <div class="connection" role="status">
+    Reconnecting…
+    {#if couldPlayOffline}
+      <button type="button" on:click={() => openPage('offline')}>Play offline</button>
+    {/if}
+  </div>
 {/if}
 
 <div class="toasts" aria-live="polite">
@@ -128,6 +144,21 @@
     color: var(--on-felt);
     box-shadow: var(--shadow-chip);
     font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    white-space: nowrap;
+  }
+  .connection button {
+    min-height: 40px;
+    margin: -0.1rem -0.7rem -0.1rem 0;
+    padding: 0 0.9rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--ice);
+    color: var(--ink);
+    font-weight: 700;
+    cursor: pointer;
   }
   .toasts {
     position: fixed;

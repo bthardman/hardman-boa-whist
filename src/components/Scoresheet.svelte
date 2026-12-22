@@ -8,7 +8,7 @@
   import { v4 as uuidv4 } from 'uuid';
   import { familyFaces, getAvatarData, getPlayerName } from '../avatarData';
   import { holdLocalGame, localGameStatus, saveLocalGame } from '../utils/localGames';
-  import { closeScoresheet } from '../utils/scoresheetPage';
+  import { backToTable } from '../utils/pages';
   import { bidBalanceText, TRICKS_PER_ROUND } from '../utils/gameUtils';
   import {
     dealerOf,
@@ -237,7 +237,7 @@
 
 <main class="sheet-page {stage}">
   <header class="top">
-    <button class="icon-btn" type="button" aria-label="Close the scoresheet" on:click={closeScoresheet}><Icon name="close" /></button>
+    <button class="icon-btn" type="button" aria-label="Close the scoresheet" on:click={backToTable}><Icon name="close" /></button>
     <div class="title">
       <h1>{settingUp ? 'Scoresheet' : winner !== null ? 'Final scores' : `Hand ${sheet.rounds.length + 1}`}</h1>
       <p>{settingUp ? 'For playing with real cards' : `First to ${sheet.target}${dealer !== null && drawing === null && winner === null ? ` · ${sheet.players[dealer].name} deals` : ''}`}</p>

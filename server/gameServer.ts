@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
 import { createContext, type Ctx, type Timings } from './context.ts';
 import { registerSocketHandlers } from './handlers.ts';
+import { publicIdFor } from './publicId.ts';
 import { allowedOriginsFrom, originChecker } from './origins.ts';
 import { httpGameReporter } from './stats.ts';
 import { httpSettingsStore, loadTableSettings, type SettingsStore } from './settings.ts';
@@ -58,7 +59,7 @@ export function createGameServer(options: GameServerOptions = {}): GameServer {
       callback(null, isAllowedOrigin(origin));
     }
   });
-  const ctx = createContext(io, timings);
+  const ctx = createContext(io, publicIdFor, timings);
   ctx.reportGame = reportGame ?? (statsUrl && statsSecret ? httpGameReporter(statsUrl, statsSecret, ctx.setTimer) : undefined);
   ctx.settingsStore = settingsStore ?? (statsUrl && statsSecret ? httpSettingsStore(statsUrl, statsSecret) : undefined);
   void loadTableSettings(ctx);

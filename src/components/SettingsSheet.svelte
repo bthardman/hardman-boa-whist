@@ -2,6 +2,7 @@
   import { createEventDispatcher } from 'svelte';
   import { gameState, roomId } from '../store';
   import { socket } from '../socket';
+  import { page } from '../utils/pages';
   import { fxVolume, musicVolume, turnFlash, textSize, keepScreenOn } from '../utils/prefs';
   import { installPlatform, installPrompt, promptInstall } from '../utils/installApp';
   import Icon from './ui/Icon.svelte';
@@ -80,7 +81,7 @@
 
     {#if member}
     <fieldset>
-      <legend>Game pace <span class="hint">for everyone at the table</span></legend>
+      <legend>Game pace {#if $page !== 'offline'}<span class="hint">for everyone at the table</span>{/if}</legend>
       <div class="segmented">
         {#each speeds as s}
           <button type="button" class:active={speed === s.value} aria-pressed={speed === s.value} on:click={() => setSpeed(s.value)}>
@@ -147,7 +148,7 @@
       <div class="danger">
         <button type="button" class="btn btn-danger btn-block" on:click={runDangerAction}>
           {#if confirmingDanger}
-            {context === 'lobby' ? 'Tap again to clear every seat' : 'Tap again to end the game for everyone'}
+            {context === 'lobby' ? 'Tap again to clear every seat' : $page === 'offline' ? 'Tap again to end the game' : 'Tap again to end the game for everyone'}
           {:else}
             {context === 'lobby' ? 'Clear all seats' : 'End game'}
           {/if}

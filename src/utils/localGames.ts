@@ -1,4 +1,4 @@
-// Sends finished scoresheet games to the family's stats. They wait on this device until they get
+// Sends finished scoresheet games, and games played offline, to the family's stats. They wait on this device until they get
 // through, so a game that ends somewhere with no signal is saved the next time the app is opened.
 import { writable } from 'svelte/store';
 import type { GameRecord } from '../../shared/stats';
@@ -44,6 +44,12 @@ export function saveLocalGame(game: GameRecord): void {
   const endedAt = box.last?.id === game.id ? box.last.endedAt : game.endedAt;
   const waiting = [...box.waiting.filter((g) => g.id !== game.id), { ...game, endedAt }].slice(-MAX_WAITING);
   write({ waiting, last: { id: game.id, print, endedAt } });
+  void sendWaiting();
+}
+
+/** Saves a finished game played offline against the computer (unlike the scoresheet's, it's never corrected). */
+export function saveOfflineGame(game: GameRecord): void {
+  write({ ...box, waiting: [...box.waiting, game].slice(-MAX_WAITING) });
   void sendWaiting();
 }
 
