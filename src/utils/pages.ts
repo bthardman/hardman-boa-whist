@@ -23,7 +23,25 @@ export function openPage(next: 'offline' | 'scoresheet'): void {
 /** Plays the computer on this device: a new game, or (without `setup`) the one already under way. */
 export function playSolo(setup?: SoloSetup): void {
   if (setup) setUpNewGame(setup);
-  openPage('offline');
+  if (current !== 'offline') return openPage('offline');
+  // Straight from one practice game into the next.
+  stopOfflineGame();
+  startPractice();
+}
+
+function startPractice() {
+  clearTable();
+  introDone.set(true); // straight to the table
+  startOfflineGame(() => {
+    showToast("Practice doesn't work in this browser. Try updating it.", 'error');
+    backToTable();
+  }, backToTable);
+}
+
+function clearTable() {
+  gameState.set(undefined);
+  localSocketId.set(undefined);
+  watching.set(false);
 }
 
 export function backToTable(): void {
@@ -54,16 +72,9 @@ page.subscribe((next) => {
     roomId.set(onlineRoom);
   }
   current = next;
-  gameState.set(undefined);
-  localSocketId.set(undefined);
-  watching.set(false);
-  if (next === 'offline') {
-    introDone.set(true); // straight to the table
-    startOfflineGame(() => {
-      showToast("Practice doesn't work in this browser. Try updating it.", 'error');
-      backToTable();
-    }, backToTable);
-  } else if (next === 'table') socket.connect();
+  if (next === 'offline') return startPractice();
+  clearTable();
+  if (next === 'table') socket.connect();
 });
 
 window.addEventListener('hashchange', () => page.set(pageFromAddress()));

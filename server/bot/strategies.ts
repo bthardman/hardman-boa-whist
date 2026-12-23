@@ -1,6 +1,6 @@
-// The three computer-player difficulty levels. They all see exactly the same thing
+// How the computer players think, from Easy to Hard and the ladder's steps in between. They all see exactly the same thing
 // (their own hand plus what's been played in public); only the thinking differs.
-import type { BotDifficulty, Card } from '../../shared/types.ts';
+import type { BotSkill, Card } from '../../shared/types.ts';
 import type { BotView } from './botView.ts';
 import { allowedBid, decideBid, decidePlay, handWorth, type SearchOptions } from './decide.ts';
 import { heuristicPolicy, sharpPolicy } from './heuristic.ts';
@@ -39,18 +39,21 @@ export const naturalBidder: Strategy = {
   play: (view) => policyCard(view, sharpPolicy)
 };
 
-/** Easy: rules of thumb, but it misjudges bids and plays a loose card now and then. */
-export const easy: Strategy = {
-  name: 'easy',
+/** Rules of thumb, but it misjudges some of its bids by one and plays some cards without thinking. */
+const careless = (name: string, badBids: number, looseCards: number): Strategy => ({
+  name,
   bid: (view, forbidden, rng) => {
-    const slip = rng() < 0.6 ? (rng() < 0.5 ? -1 : 1) : 0;
+    const slip = rng() < badBids ? (rng() < 0.5 ? -1 : 1) : 0;
     return allowedBid(handWorth(view, rng, 4) + slip, forbidden, view.hand.length);
   },
   play: (view, rng) => {
     const legal = legalCards(view.hand, view.trick);
-    return rng() < 0.4 ? legal[Math.floor(rng() * legal.length)] : policyCard(view, heuristicPolicy);
+    return rng() < looseCards ? legal[Math.floor(rng() * legal.length)] : policyCard(view, heuristicPolicy);
   }
-};
+});
+
+/** Easy: makes the odd slip. */
+export const easy = careless('easy', 0.6, 0.4);
 
 type SearchSettings = {
   /** Fixes the number of guessed deals (for tests); otherwise it's time-boxed. */
@@ -97,8 +100,12 @@ export const hard = (samples?: number) =>
     bidMaxSamples: 600
   });
 
-export function strategyFor(difficulty: BotDifficulty | undefined): Strategy {
-  if (difficulty === 'easy') return easy;
-  if (difficulty === 'hard') return hard();
-  return medium;
+/** The in-between steps the ladder uses (see shared/ladder.ts). */
+const beginner = careless('beginner', 0.8, 0.7);
+const steady = careless('steady', 0.3, 0.2);
+const sharp = search('sharp', { samples: 8, policy: sharpPolicy });
+
+/** `samples` fixes how much Hard thinks, for tests. */
+export function strategyFor(skill: BotSkill, samples?: number): Strategy {
+  return skill === 'hard' ? hard(samples) : { beginner, easy, steady, medium, sharp }[skill];
 }

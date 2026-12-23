@@ -2,6 +2,7 @@
   // Everyone's stats (family games and practice kept apart) and the recent games.
   import { createEventDispatcher, onMount } from 'svelte';
   import { BADGE_MIN_ROUNDS, badgesFor, usualBid, type BadgeId, type GameKind, type PersonStats, type StatsResponse } from '../../shared/stats';
+  import { countStars, levelReached } from '../../shared/ladder';
   import { pictureForKey } from '../avatarUtils';
   import { profiles } from '../utils/profiles';
   import { profileIdOf } from '../../shared/players';
@@ -50,6 +51,11 @@
     $profiles.find((p) => p.id === (profileIdOf(key) ?? key))?.name ?? data?.people.find((p) => p.key === key)?.name ?? key;
   $: personPicture = (key: string) => pictureForKey(key, personName(key), $profiles);
 
+  /** On the Practice tab: where they are on the ladder. */
+  function climb(key: string): string {
+    const stars = tab === 'practice' ? data?.people.find((p) => p.key === key)?.ladder : undefined;
+    return stars ? ` · Level\u00A0${levelReached(stars)}\u00A0·\u00A0${countStars(stars)}★` : '';
+  }
   const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '–');
   const winRate = (s: PersonStats) => (s.games ? s.wins / s.games : 0);
   /** Most wins first, then the best win rate, then the most games. */
@@ -148,7 +154,7 @@
               <img src={personPicture(key)} alt="" />
               <span class="who">
                 <strong>{personName(key)}</strong>
-                <span class="sub">{s.wins} {s.wins === 1 ? 'win' : 'wins'} · {s.games} {s.games === 1 ? 'game' : 'games'}</span>
+                <span class="sub">{s.wins} {s.wins === 1 ? 'win' : 'wins'} · {s.games} {s.games === 1 ? 'game' : 'games'}{climb(key)}</span>
               </span>
               <span class="headline">
                 <span class="big num">{pct(s.wins, s.games)}</span>

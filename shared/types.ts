@@ -41,6 +41,8 @@ export type Player = {
   isBot?: boolean;
   /** "Player 2", "Player 3"… shown instead of an avatar name for bots. */
   botName?: string;
+  /** Computer players on the ladder each have their own skill. */
+  botSkill?: BotSkill;
   /** A visitor playing under the name they typed (no family face). */
   guestName?: string;
   /** Someone with a profile they made themselves (instead of one of the built-in family faces). */
@@ -52,6 +54,9 @@ export type Player = {
 export type State = 'lobby' | 'bidding' | 'tricks' | 'round_end' | 'winner';
 export type GameSpeed = 'slow' | 'normal' | 'fast';
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
+/** How well one computer player plays on the ladder, which needs finer steps, from worst to best. */
+export const BOT_SKILLS = ['beginner', 'easy', 'steady', 'medium', 'sharp', 'hard'] as const;
+export type BotSkill = (typeof BOT_SKILLS)[number];
 
 /** Quick reactions a player can show at the table (relayed by the server, never free text). */
 export const EMOTES = {
@@ -80,6 +85,8 @@ export type GameState = {
   gameSpeed?: GameSpeed; // optional: timing speed preference for round flow
   /** How well the computer players play (default medium). */
   botDifficulty?: BotDifficulty;
+  /** A practice game on the ladder: which level, and once it's over, the stars it earned (see shared/ladder.ts). */
+  ladder?: { level: number; stars?: number };
   /** Tricks completed this round, in order (public: everyone saw them played). */
   completedTricks?: { winnerId: string; cards: OwnedCard[] }[];
   gameId?: number; // bumped on every new game/reset so stale server timers can be ignored

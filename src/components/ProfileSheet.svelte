@@ -7,7 +7,7 @@
   import type { ProfileChange } from '../../shared/profiles';
   import { familyFaces, getPlayerName } from '../avatarData';
   import { guestAvatarUrl, pictureForKey } from '../avatarUtils';
-  import { isElsewhere, me, nameOfMe, samePerson, sittingOut, type Me } from '../utils/me';
+  import { isElsewhere, me, nameOfMe, samePerson, sittingOut, type Me, statsKeyOf } from '../utils/me';
   import { PROBLEM_TEXT, deleteProfile, passcode, profiles, refreshProfiles, saveProfile, type Problem } from '../utils/profiles';
   import { showToast } from '../utils/toast';
   import PhotoCutter from './PhotoCutter.svelte';
@@ -146,7 +146,6 @@
     if (!problem) editingName = false;
   }
 
-  $: myKey = $me?.kind === 'family' ? $me.avatar : $me?.kind === 'profile' ? profileKey($me.id) : 'guest:';
   $: title = view === 'who' ? "Who's this?" : view === 'passcode' ? 'Family passcode' : view === 'new' ? 'New profile' : view === 'photo' ? 'Fit your face' : 'You';
 </script>
 
@@ -209,7 +208,7 @@
         <button class="btn btn-primary btn-block" type="submit" disabled={!cleanName || busy}>{busy ? 'Saving…' : 'Join the table'}</button>
       </form>
     {:else if $me}
-      <div class="portrait"><img src={pictureForKey(myKey, nameOfMe($me), $profiles)} alt="" /></div>
+      <div class="portrait"><img src={pictureForKey(statsKeyOf($me), nameOfMe($me), $profiles)} alt="" /></div>
       {#if editingName}
         <form class="rename" on:submit|preventDefault={saveName}>
           <input bind:value={name} use:focus aria-label="Your name" maxlength={MAX_GUEST_NAME_LENGTH} autocapitalize="words" enterkeyhint="done" />

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { gameState, localPlayer } from '../store';
   import { displayName } from '../../shared/players';
+  import { goalsOf } from '../../shared/ladder';
   import { getPlayerAvatarUrl } from '../avatarUtils';
   import { bidBalanceLabel, biddingOrder, bidInTrouble } from '../utils/gameUtils';
 
@@ -23,6 +24,13 @@
 {#if state}
   <div class="scoreboard">
     <p class="subtitle">Round {state.roundNumber}. First to {target} {target === 1 ? 'point' : 'points'} wins.</p>
+
+    {#if state.ladder}
+      <p class="ladder">
+        <strong>Level {state.ladder.level}</strong>
+        {#each goalsOf(state.ladder.level).slice(1) as goal}<span>★ {goal.text}</span>{/each}
+      </p>
+    {/if}
 
     <ol class="standings">
       {#each standings as { player, score }, i (player.playerId)}
@@ -63,6 +71,13 @@
   .subtitle {
     margin: 0.25rem 0 1rem;
     color: var(--ink-soft);
+  }
+  .ladder {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.8rem;
+    margin: -0.6rem 0 0.9rem;
+    font-size: 0.95rem;
   }
   .standings {
     list-style: none;

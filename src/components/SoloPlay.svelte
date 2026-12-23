@@ -1,15 +1,16 @@
 <script lang="ts">
-  // Pressing Play on your own: how many computers, how good, and off you go. The game runs on this
-  // device, so it needs no signal.
+  // Pressing Play on your own: climb the ladder, or choose how many computers and how good they are.
+  // The game runs on this device, so it needs no signal.
   import { onMount } from 'svelte';
   import { gameState } from '../store';
   import { MAX_PLAYERS, type BotDifficulty } from '../../shared/types';
   import { botAvatarUrl } from '../avatarUtils';
   import { askingSolo, offlineGameInProgress } from '../offline/offlineGame';
-  import type { SoloSetup } from '../offline/saved';
-  import { me } from '../utils/me';
+  import { setupForLevel, type SoloSetup } from '../offline/saved';
+  import { me, statsKeyOf } from '../utils/me';
   import { playSolo } from '../utils/pages';
   import GuestSheet from './GuestSheet.svelte';
+  import Ladder from './Ladder.svelte';
   import ProfileSheet from './ProfileSheet.svelte';
   import Icon from './ui/Icon.svelte';
 
@@ -46,6 +47,7 @@
   /** With a game under way, the choices only show if they'd rather start again. */
   let startAgain = !$offlineGameInProgress;
   let guest = false;
+  let custom = false;
   const close = () => askingSolo.set(false);
   onMount(() => close); // gone from the screen for any reason: no longer asking
 
@@ -57,6 +59,10 @@
     }
     close();
     playSolo(setup);
+  }
+  function playLevel(level: number) {
+    close();
+    playSolo(setupForLevel(level, setup.gameSpeed));
   }
   function carryOn() {
     close();
@@ -81,6 +87,13 @@
       {#if !startAgain}
         <button class="btn btn-primary btn-block carry-on" type="button" on:click={carryOn}>Carry on your game</button>
         <button class="btn btn-ghost btn-block carry-on" type="button" on:click={() => (startAgain = true)}>Start a new game</button>
+      {:else}
+      <div class="segmented two" role="group" aria-label="Which kind of practice">
+        <button type="button" class:active={!custom} aria-pressed={!custom} on:click={() => (custom = false)}>Ladder</button>
+        <button type="button" class:active={custom} aria-pressed={custom} on:click={() => (custom = true)}>Custom game</button>
+      </div>
+      {#if !custom}
+        <Ladder person={statsKeyOf($me)} on:play={(e) => playLevel(e.detail)} />
       {:else}
       <fieldset>
         <legend>How many computers?</legend>
@@ -111,6 +124,7 @@
         </div>
       </fieldset>
       <button class="btn btn-primary btn-block deal" type="button" data-no-button-sound="true" on:click={play}>Play</button>
+      {/if}
       {/if}
     </div>
   </div>
@@ -154,6 +168,10 @@
     padding: 4px;
     border-radius: 14px;
     background: var(--paper-line);
+  }
+  .two {
+    grid-template-columns: repeat(2, 1fr);
+    margin-top: 0.6rem;
   }
   .six {
     grid-template-columns: repeat(6, 1fr);
@@ -205,11 +223,21 @@
   .deal {
     margin-top: 1.1rem;
   }
+  @media (max-height: 700px) {
+    .solo {
+      max-height: calc(100dvh - 12px);
+      padding: 0.8rem 1.2rem 1rem;
+    }
+  }
   /* Sideways phones: no room for the extras. */
   @media (max-height: 520px) {
     .solo {
-      width: min(100%, 600px);
-      padding: 0.8rem 1.2rem 1rem;
+      width: min(100%, 640px);
+      max-height: calc(100dvh - 12px);
+      padding: 0.5rem 1.2rem 0.8rem;
+    }
+    .two {
+      margin-top: 0;
     }
     .robots,
     .note {

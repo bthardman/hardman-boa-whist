@@ -105,6 +105,7 @@ export function resetGame(ctx: Ctx, room: GameState): void {
   room.roundEndsAt = undefined;
   room.absentTurnDeadline = undefined;
   room.scoreboard = {};
+  if (room.ladder) room.ladder = { level: room.ladder.level };
   ctx.roundLogs.delete(room.roomId);
   ctx.tallies.delete(room.roomId);
   room.players.forEach((p) => {

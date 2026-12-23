@@ -20,7 +20,7 @@
       <div class="game-head">
         <span class="when">{when(game.endedAt)}</span>
             {#if game.kind === 'local'}<span class="tag local">In person</span>{/if}
-        {#if game.botDifficulty}<span class="tag">{difficultyLabel[game.botDifficulty]} computer</span>{/if}
+        {#if game.level}<span class="tag">Level {game.level}</span>{:else if game.botDifficulty}<span class="tag">{difficultyLabel[game.botDifficulty]} computer</span>{/if}
       </div>
       {#if winner}
         <p class="winner"><Icon name="trophy" size={16} /> <strong>{winner.name}</strong> won · first to {game.winningScore} · {game.rounds} {game.rounds === 1 ? 'round' : 'rounds'}</p>

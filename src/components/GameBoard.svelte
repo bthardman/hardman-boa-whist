@@ -393,7 +393,7 @@
       <div class="round">
         <span class="round-label num">Round {state.roundNumber}</span>
         <span class="round-meta">
-          <span class="round-target">First to {state.winningScore ?? 5}</span>
+          <span class="round-target">{#if state.ladder}Level {state.ladder.level} · {/if}First to {state.winningScore ?? 5}</span>
           <span class="trumps" title="Hearts are always trumps"><span role="img" aria-label="Hearts">❤️</span> is trumps</span>
           {#if phase === 'tricks'}
             <span class="round-bids" title="Total bid against the 7 tricks">{bidBalanceLabel(players)}</span>

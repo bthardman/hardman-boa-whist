@@ -2,6 +2,7 @@
 // API on Cloudflare Pages (which stores them in D1) and the app (which shows them).
 import type { BotDifficulty, GameSpeed } from './types.ts';
 import { isFamilyFace, profileIdOf } from './players.ts';
+import { ALL_STARS, isLevel, type LadderStars } from './ladder.ts';
 
 /**
  * 'family': two or more people online (computer players allowed). 'practice': one person against the
@@ -48,6 +49,8 @@ export type GameRecord = {
   rounds: number;
   /** Set when computer players took part. */
   botDifficulty: BotDifficulty | null;
+  /** A practice game on the ladder: the level, and the stars it earned (see shared/ladder.ts). */
+  ladder?: { level: number; stars: number };
   winnerKey: string;
   players: GameRecordPlayer[];
 };
@@ -75,7 +78,7 @@ export type PersonStats = {
 };
 
 /** `name` is the one they played under most recently. */
-export type PersonSummary = { key: string; name: string } & Record<GameKind, PersonStats | null>;
+export type PersonSummary = { key: string; name: string; /** Their stars on each level of the practice ladder. */ ladder?: LadderStars } & Record<GameKind, PersonStats | null>;
 
 export type RecentGame = {
   id: string;
@@ -84,6 +87,8 @@ export type RecentGame = {
   rounds: number;
   winningScore: number;
   botDifficulty: BotDifficulty | null;
+  /** Which level, if it was on the practice ladder. */
+  level?: number;
   winnerKey: string;
   players: { key: string; kind: RecordPlayerKind; name: string; score: number; place: number }[];
 };
@@ -169,6 +174,8 @@ export function parseGameRecord(body: unknown): GameRecord | null {
   if (r.kind !== 'family' && r.kind !== 'practice' && r.kind !== 'local') return null;
   if (!isInt(r.winningScore, 1, 20) || !isInt(r.rounds, 1, 500) || !isText(r.winnerKey, 60)) return null;
   if (r.botDifficulty !== null && r.botDifficulty !== 'easy' && r.botDifficulty !== 'medium' && r.botDifficulty !== 'hard') return null;
+  const ladder = r.ladder as { level?: unknown; stars?: unknown } | null | undefined;
+  if (ladder && (r.kind !== 'practice' || !isLevel(ladder.level) || !isInt(ladder.stars, 0, ALL_STARS))) return null;
   if (!Array.isArray(r.players) || r.players.length < 2 || r.players.length > 7) return null;
   const players: GameRecordPlayer[] = [];
   for (const raw of r.players) {
@@ -212,6 +219,7 @@ export function parseGameRecord(body: unknown): GameRecord | null {
     winningScore: r.winningScore,
     rounds: r.rounds,
     botDifficulty: r.botDifficulty as BotDifficulty | null,
+    ...(ladder && { ladder: { level: ladder.level as number, stars: ladder.stars as number } }),
     winnerKey: r.winnerKey,
     players
   };

@@ -8,6 +8,7 @@ import { createContext, type SocketData, type Timings } from '../../server/conte
 import { pauseGames, resumeGame } from '../../server/flow.ts';
 import { registerSocketHandlers } from '../../server/handlers.ts';
 import { addBot } from '../../server/tables.ts';
+import { LEVELS } from '../../shared/ladder.ts';
 import { ME, type SavedOffline, type SoloSetup } from './saved.ts';
 
 const DEFAULT_SETUP: SoloSetup = { computers: 3, difficulty: 'medium', winningScore: 5, gameSpeed: 'normal' };
@@ -94,7 +95,9 @@ export function createOfflineEngine({ saved, setup = DEFAULT_SETUP, send, save, 
     table.botDifficulty = setup.difficulty;
     table.winningScore = setup.winningScore;
     table.gameSpeed = setup.gameSpeed;
-    for (let i = 0; i < setup.computers; i++) addBot(table);
+    if (setup.level) table.ladder = { level: setup.level };
+    const skills = setup.level ? LEVELS[setup.level - 1].computers : [];
+    for (let i = 0; i < setup.computers; i++) addBot(table, skills[i]);
   }
   ctx.rooms.allRooms().forEach((room) => resumeGame(ctx, room));
 

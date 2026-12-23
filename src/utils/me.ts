@@ -1,7 +1,7 @@
 // Who uses this device. Remembered, so opening the game takes you straight to the table.
 import { writable, get } from 'svelte/store';
 import { AvatarChoice, type GameState, type Player } from '../../shared/types';
-import { familyName, isFamilyFace } from '../../shared/players';
+import { familyName, isFamilyFace, profileKey } from '../../shared/players';
 import { socket } from '../socket';
 import { profiles, profilesFresh } from './profiles';
 
@@ -46,6 +46,9 @@ me.subscribe((who) => {
 export const sittingOut = writable(false);
 
 export const nameOfMe = (who: Me): string => (who.kind === 'family' ? familyName(who.avatar) : who.name);
+
+/** Who they are in the stats. */
+export const statsKeyOf = (who: Me): string => (who.kind === 'family' ? who.avatar : who.kind === 'profile' ? profileKey(who.id) : `guest:${who.name.toLowerCase()}`);
 
 /** Who someone at the table is, in the same form. */
 export function asMe(player: Player): Me | null {

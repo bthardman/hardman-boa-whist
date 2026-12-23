@@ -47,11 +47,12 @@ function isAwaitingBot(room: GameState): boolean {
  */
 export function autoMove(ctx: Ctx, room: GameState): void {
   const idx = room.currentPlayer;
-  // Computer players play at the table's difficulty; an offline person gets sensible, mistake-free moves.
-  const difficulty = room.players[idx]?.isBot ? (room.botDifficulty ?? 'medium') : 'medium';
+  // Computer players play at their own skill (on the ladder) or the table's difficulty; an offline person gets sensible, mistake-free moves.
+  const player = room.players[idx];
+  const skill = player?.isBot ? (player.botSkill ?? room.botDifficulty ?? 'medium') : 'medium';
   let move: ReturnType<typeof chooseMove> = null;
   try {
-    move = chooseMove(room, idx, ctx.roundLogs.get(room.roomId) ?? [], difficulty);
+    move = chooseMove(room, idx, ctx.roundLogs.get(room.roomId) ?? [], skill);
   } catch (err) {
     console.error('Computer player failed to choose a move', err);
   }

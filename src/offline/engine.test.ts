@@ -3,7 +3,8 @@ import { AvatarChoice, type GameState } from '../../shared/types';
 import { parseDeviceGame, type GameRecord } from '../../shared/stats';
 import { legalFor } from './testPlayer';
 import { createOfflineEngine, type OfflineEngine } from './engine';
-import { hasGameInProgress, offlineRoomId, parseSaved } from './saved';
+import { hasGameInProgress, offlineRoomId, parseSaved, setupForLevel, type SoloSetup } from './saved';
+import { LEVELS } from '../../shared/ladder';
 
 const FAST = { startCountdownMs: 5, botThinkMs: 0, trickPauseMs: 0, roundSummaryMs: 0 };
 
@@ -17,7 +18,7 @@ class Device {
   engine!: OfflineEngine;
   private life = 0;
 
-  constructor(private timings: Parameters<typeof createOfflineEngine>[0]['timings'] = FAST) {
+  constructor(private timings: Parameters<typeof createOfflineEngine>[0]['timings'] = FAST, private setup?: SoloSetup) {
     this.open();
   }
 
@@ -28,6 +29,7 @@ class Device {
     this.roomId = offlineRoomId(saved);
     this.engine = createOfflineEngine({
       saved,
+      setup: this.setup,
       timings: this.timings,
       send: (event, data) => {
         if (life !== this.life) return; // the app has been closed since
@@ -175,6 +177,30 @@ describe('offline play', () => {
     expect(d.state?.state).toBe('round_end');
     d.engine.resume();
     await d.until('the next round', () => d.state?.roundNumber === 2);
+    d.kill();
+  });
+
+  it('plays a ladder level: its own computer players, and stars that survive closing the app', async () => {
+    const d = new Device(FAST, setupForLevel(5, 'normal'));
+    d.send('select_avatar', { avatarChoice: AvatarChoice.BRAD });
+    d.send('start_game');
+    await d.until('the first deal', () => d.state?.state === 'bidding');
+    d.kill();
+    d.open();
+    expect(d.state).toMatchObject({ winningScore: LEVELS[4].winningScore, ladder: { level: 5 } });
+    expect(d.state!.players.filter((p) => p.isBot).map((p) => p.botSkill)).toEqual(LEVELS[4].computers);
+    await d.until('a winner', () => d.state?.state === 'winner');
+    const [game] = d.finished;
+    const won = game.winnerKey === 'brad';
+    expect(game).toMatchObject({ kind: 'practice', botDifficulty: 'easy', ladder: { level: 5 } });
+    expect(game.ladder!.stars > 0).toBe(won);
+    expect(parseDeviceGame(JSON.parse(JSON.stringify(game)), Date.now())).toEqual(game);
+    d.kill();
+    d.open();
+    expect(d.state?.ladder).toEqual(game.ladder);
+    d.send('rematch_game');
+    await d.until('another go', () => d.state?.state === 'bidding');
+    expect(d.state?.ladder).toEqual({ level: 5 });
     d.kill();
   });
 

@@ -5,6 +5,11 @@
   import { localGameStatus } from '../utils/localGames';
   import { getPlayerAvatarUrl } from '../avatarUtils';
   import { displayName } from '../../shared/players';
+  import { LEVELS, goalsOf, hasStar } from '../../shared/ladder';
+  import { setupForLevel } from '../offline/saved';
+  import { ladderStars } from '../utils/ladder';
+  import { me, statsKeyOf } from '../utils/me';
+  import { playSolo } from '../utils/pages';
   import { registerErrorHandler } from '../utils/socketHandlers';
   import { showToast } from '../utils/toast';
   import { onMount, onDestroy } from 'svelte';
@@ -37,6 +42,22 @@
   // Shared places for ties: 3, 2, 2, 0 -> 1st, 2nd, 2nd, 4th.
   $: places = standings.map((s) => standings.findIndex((o) => o.score === s.score) + 1);
 
+  // On the ladder: the stars for this level, and straight on to the next.
+  $: level = state?.ladder?.level;
+  $: earned = state?.ladder?.stars ?? 0;
+  /** Stars from this game and any before it. */
+  $: kept = level ? earned | ($me ? ($ladderStars[statsKeyOf($me)]?.[level - 1] ?? 0) : 0) : 0;
+  $: goals = level ? goalsOf(level) : [];
+  $: stillToGet = goals.find((g) => !hasStar(kept, g.star));
+  $: nextLevel = level && youWon && level < LEVELS.length ? level + 1 : level;
+  function playLevel() {
+    if (nextLevel) playSolo(setupForLevel(nextLevel, state?.gameSpeed ?? 'normal'));
+  }
+  function leave() {
+    if (level) socket.emit('cancel_game', { roomId: $roomId }); // nothing to lose, so no need to ask
+    else confirmMode = 'lobby';
+  }
+
   function confirm() {
     if (!state || !confirmMode) return;
     if (confirmMode === 'rematch') {
@@ -60,11 +81,23 @@
           <img class="avatar" src={getPlayerAvatarUrl(winner)} alt="" />
         </div>
         <h1 id="winner-title">{youWon ? 'You win!' : `${winnerName} wins!`}</h1>
-        <p class="sub">After {state?.roundNumber} {state?.roundNumber === 1 ? 'round' : 'rounds'}</p>
+        <p class="sub">{#if level}Level {level}{youWon ? ' beaten' : ''} · {/if}After {state?.roundNumber} {state?.roundNumber === 1 ? 'round' : 'rounds'}</p>
+        {#if level}
+          <div class="stars" role="img" aria-label="{goals.filter((g) => hasStar(kept, g.star)).length} of 3 stars">
+            {#each goals as goal, i}
+              <span class:got={hasStar(kept, goal.star)} class:now={hasStar(earned, goal.star)} style="--i: {i}"><Icon name="star" size={34} /></span>
+            {/each}
+          </div>
+          {#if youWon && level === LEVELS.length}
+            <p class="sub">That's the whole ladder!</p>
+          {:else if youWon && stillToGet}
+            <p class="sub">Next star here: {stillToGet.text}</p>
+          {/if}
+        {/if}
       </section>
     {/if}
 
-    <ol class="standings" aria-label="Final scores">
+    <ol class="standings" class:many={standings.length > 4} style="--rows: {Math.ceil(standings.length / 2)}" aria-label="Final scores">
       {#each standings as { player, score }, i (player.playerId)}
         <li class:first={places[i] === 1} class:me={player.playerId === $localPlayer?.playerId}>
           <span class="place num">{ordinal(places[i])}</span>
@@ -76,8 +109,12 @@
     </ol>
 
     <div class="actions">
-      <button class="btn btn-primary" type="button" on:click={() => (confirmMode = 'rematch')}>Play again</button>
-      <button class="btn btn-ghost" type="button" on:click={() => (confirmMode = 'lobby')}>Back to lobby</button>
+      {#if level}
+        <button class="btn btn-primary" type="button" data-no-button-sound="true" on:click={playLevel}>{nextLevel !== level ? `Level ${nextLevel}` : youWon ? 'Play again' : 'Try again'}</button>
+      {:else}
+        <button class="btn btn-primary" type="button" on:click={() => (confirmMode = 'rematch')}>Play again</button>
+      {/if}
+      <button class="btn btn-ghost" type="button" on:click={leave}>Back to lobby</button>
       {#if $page === 'offline' && ($localGameStatus === 'waiting' || $localGameStatus === 'saving')}
         <p class="stats-note">This game goes into your Practice stats when you're back online.</p>
       {:else}
@@ -175,6 +212,28 @@
     margin: 0.4rem 0 0;
     color: var(--on-felt-muted);
   }
+  .stars {
+    display: flex;
+    gap: 6px;
+    margin-top: 0.5rem;
+    color: rgba(255, 255, 255, 0.35);
+  }
+  .stars .got {
+    color: #ffd36b;
+  }
+  .stars .got :global(svg) {
+    display: block;
+    fill: currentColor;
+  }
+  .stars .now {
+    animation: star-in 420ms calc(500ms + var(--i) * 220ms) var(--ease-out) both;
+  }
+  @keyframes star-in {
+    from {
+      opacity: 0;
+      transform: scale(2.2) rotate(-30deg);
+    }
+  }
   .standings {
     list-style: none;
     margin: 0;
@@ -261,7 +320,7 @@
   }
 
   /* Landscape: the winner on the left, scores and buttons on the right. */
-  @media (orientation: landscape) and (min-width: 700px) {
+  @media (orientation: landscape) and (min-width: 600px) {
     .content {
       width: min(100%, 960px);
       grid-template-columns: 1fr minmax(0, 460px);
@@ -274,6 +333,67 @@
     }
     .portrait {
       width: clamp(120px, 30vh, 220px);
+    }
+  }
+  /* Big tables on phones: scores in two columns, reading down the first and then the second. */
+  @media (max-width: 599px), (max-height: 599px) {
+    .standings.many {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(var(--rows), auto);
+      grid-auto-flow: column;
+      column-gap: 4px;
+    }
+    .many li {
+      grid-template-columns: 28px minmax(0, 1fr) auto;
+      gap: 0.4rem;
+      padding: 0.25rem 0.5rem;
+    }
+    .many li + li {
+      border-top-color: transparent;
+    }
+    .many .place,
+    .many .pts {
+      display: none;
+    }
+    .many .avatar {
+      width: 28px;
+      height: 28px;
+    }
+    .many .name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .many .score {
+      font-size: 1.4rem;
+    }
+  }
+  /* Short screens: a smaller winner, so everything still fits. */
+  @media (max-height: 700px) and (orientation: portrait), (max-height: 520px) {
+    .winner-screen {
+      padding-top: 8px;
+      padding-bottom: 8px;
+    }
+    .content {
+      row-gap: 0.6rem;
+    }
+    .crown {
+      height: 34px;
+    }
+    .portrait {
+      width: clamp(64px, 17vh, 110px);
+    }
+    h1 {
+      margin-top: 0.7rem;
+      font-size: min(2.1rem, 36px);
+    }
+    .sub {
+      margin-top: 0.2rem;
+      line-height: 1.2;
+    }
+    .stars {
+      margin-top: 0.25rem;
     }
   }
   .confirm p {

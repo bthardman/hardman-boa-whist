@@ -1,6 +1,6 @@
 // The tables: the shared family table, a private practice table per device, computer players,
 // people watching a game in progress, and moving a seat to another device.
-import type { GameState, Player } from '../shared/types.ts';
+import type { BotSkill, GameState, Player } from '../shared/types.ts';
 import { AvatarChoice, MAX_PLAYERS } from '../shared/types.ts';
 import { FAMILY_ROOM_ID, clearSeat, isSeated, nextBotName, practiceRoomId } from '../shared/players.ts';
 import type { Ctx, GameSocket } from './context.ts';
@@ -14,13 +14,15 @@ export function canJoinRoom(roomId: string, playerId: string): boolean {
   return roomId === FAMILY_ROOM_ID || roomId === practiceRoomId(playerId);
 }
 
-export function addBot(room: GameState): string | null {
+/** `skill` is for the ladder; otherwise they play at the table's difficulty. */
+export function addBot(room: GameState, skill?: BotSkill): string | null {
   if (room.players.filter(isSeated).length >= MAX_PLAYERS) return `The table is full — ${MAX_PLAYERS} players max.`;
   room.players.push({
     playerId: `bot-${room.roomId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     selectedAvatar: AvatarChoice.UNDEFINED,
     isBot: true,
     botName: nextBotName(room.players),
+    botSkill: skill,
     hand: [],
     tricksWon: 0
   });
@@ -57,6 +59,7 @@ export function moveSoloGameToPrivateTable(ctx: Ctx, room: GameState): GameState
   practice.winningScore = room.winningScore;
   practice.gameSpeed = room.gameSpeed;
   practice.botDifficulty = room.botDifficulty;
+  practice.ladder = room.ladder;
   practice.players = seated;
   room.players = room.players.filter((p) => !seated.includes(p));
   moveSocket(ctx, person, room.roomId, id);

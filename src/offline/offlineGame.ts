@@ -4,6 +4,7 @@ import { readonly, writable } from 'svelte/store';
 import { roomId } from '../store';
 import { connectOffline, disconnectOffline } from '../socket';
 import { saveOfflineGame } from '../utils/localGames';
+import { recordLadderGame } from '../utils/ladder';
 import { showToast } from '../utils/toast';
 import { get } from 'svelte/store';
 import { me, sitDown } from '../utils/me';
@@ -63,8 +64,10 @@ export function startOfflineGame(onFail: () => void, onNothing: () => void): voi
   mine.onmessage = ({ data: message }: MessageEvent<FromWorker>) => {
     if (worker !== mine) return;
     if (message.type === 'event') deliver(message.event, message.data);
-    else if (message.type === 'finished') saveOfflineGame(message.game);
-    else {
+    else if (message.type === 'finished') {
+      recordLadderGame(message.game);
+      saveOfflineGame(message.game);
+    } else {
       try {
         localStorage.setItem(KEY, message.saved);
       } catch {

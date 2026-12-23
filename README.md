@@ -134,7 +134,7 @@ Tap **Stats** in the lobby, or **See everyone's stats** after a game.
 - **Family:** each family member's wins, games and win rate, the bid they make most often ("Usually bids 1"), and any **badges** they've earned. Tap someone to see what their badges mean. Every finished online game counts.
 - **Rivals:** head-to-head records: for each pair of family members, who finished higher in the games they both played.
 - Family and Rivals each switch between **Online** and **In person** (games scored on the [scoresheet](#scoresheet-for-real-cards)).
-- **Practice:** games played alone against computer players, kept completely separate so practice never changes anyone's family record. It has its own wins, badges and list of latest games.
+- **Practice:** games played alone against computer players, kept completely separate so practice never changes anyone's family record. It has its own wins, badges and list of latest games, and shows how far everyone has climbed [the ladder](#the-ladder).
 - **Recent:** the last 20 finished games with other people: when, who won, and everyone's final score. Guests appear here by name, but don't get stats of their own.
 
 **Badges** only show the habits someone actually has:
@@ -161,7 +161,21 @@ In the lobby, a seat is released if its player has been gone for 30 seconds. If 
 
 ## Practice
 
-On your own at the table? Press **Play**, choose **how many computers** (1–6), how good they are and the points to win, and you're dealt in. Your choices are remembered for next time. If other people are at the table but you'd rather practice, tap **Practice instead**.
+On your own at the table? Press **Play** and pick up where you left off on the **ladder**, or set up a **Custom game**: how many computers (1–6), how good they are and the points to win. If other people are at the table but you'd rather practice, tap **Practice instead**.
+
+### The ladder
+
+<img src="docs/screenshots/ladder.png" alt="The practice ladder, on level 7" width="260" />
+
+Twenty levels, each one short game. It starts with two computers who make plenty of mistakes and ends with six Hard ones, first to 5. Win to unlock the next level. If you lose, just try again: you never drop back down.
+
+Each level has three stars, and you need to win to get any of them:
+
+1. **Win.**
+2. **Win without missing many bids** (one at most, or none on some levels).
+3. **Win and do the challenge**, such as making a bid of 0, getting a slider, or making a bid of 3 or more.
+
+You don't have to get them all in the same game: a star is yours once you've earned it. A crown marks a Hard computer sitting with easier ones. Your level and stars show in the **Practice** stats, and follow you to your other devices.
 
 Practice games run on your own device, so they **need no signal**: they work on the Underground.
 
@@ -247,7 +261,7 @@ STATS_URL=http://localhost:8788 STATS_SECRET=local-stats-secret npm run start-se
 npm test
 ```
 
-This runs the rule tests (bidding, tricks, scoring), the server tests (a real server with real connections: joining, watching, taking over a seat, guests, profiles, private games, abandoned games, finished games reaching the stats, and that nobody can act at a table they're not at), the stats tests (storage, totals, streaks, sliders and the other badges, head-to-head, saved table settings, upgrading an older database, and that only the game server can record online family results), the profile tests (the passcode, photos, names), the offline tests (whole games, closing the app after every move and carrying on) and the computer-player tests. `npm run typecheck` checks the types. GitHub Actions runs both on every push.
+This runs the rule tests (bidding, tricks, scoring), the server tests (a real server with real connections: joining, watching, taking over a seat, guests, profiles, private games, abandoned games, finished games reaching the stats, and that nobody can act at a table they're not at), the stats tests (storage, totals, streaks, sliders and the other badges, head-to-head, saved table settings, upgrading an older database, and that only the game server can record online family results), the profile tests (the passcode, photos, names), the ladder tests (stars, levels, and that better computers really do make more bids), the offline tests (whole games, closing the app after every move and carrying on) and the computer-player tests. `npm run typecheck` checks the types. GitHub Actions runs both on every push.
 
 ### Project layout
 
@@ -264,7 +278,7 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `server/stats.ts` | Tallies each trick and round (sliders, early tricks, bids…) and sends every finished game to the stats API |
 | `server/settings.ts` | Loads and saves the family table's settings, so a restart doesn't reset them |
 | `server/utils/` | Game rules: dealing, follow-suit and trick winners, bidding rules, scoring |
-| `server/bot/` | Computer players: what each one may see, the Easy/Medium/Hard strategies, and the Monte Carlo search |
+| `server/bot/` | Computer players: what each one may see, the strategies from Beginner to Hard, and the Monte Carlo search |
 | `shared/types.ts` | Types shared by the client and server |
 | `shared/stats.ts` | The finished-game record and the stats the app shows |
 | `functions/api/` | The stats and profiles API, run by Cloudflare Pages: `/api/profiles` (needs the family passcode), `GET /api/pictures/<id>`, `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet and offline play), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
@@ -272,6 +286,7 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats, scoresheet) |
 | `src/components/Plaza.svelte` | The lobby's waiting area, where everyone drops in |
 | `src/utils/me.ts`, `src/utils/profiles.ts` | Who this device belongs to, and everyone's names and photos |
+| `shared/ladder.ts` | The practice ladder: every level, its stars and challenges |
 | `src/offline/` | Practice games: runs the code in `server/` on the device itself, in a background worker, and saves the game |
 | `src/socket.ts` | The app's connection: the game server, or the offline game |
 | `pwa/` | The service worker that keeps a copy of the app on the device, and the build step that lists its files |

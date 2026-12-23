@@ -14,6 +14,7 @@ import {
   type StatsResponse,
   type TableSettings
 } from '../shared/stats.ts';
+import { addStars } from '../shared/ladder.ts';
 
 /** The parts of Cloudflare's D1 API this module uses. */
 export interface D1Statement {
@@ -68,7 +69,9 @@ const ADDED_COLUMNS = [
   `ALTER TABLE game_players ADD COLUMN early_rounds INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE game_players ADD COLUMN last_hearts INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE game_players ADD COLUMN high_bids INTEGER NOT NULL DEFAULT 0`,
-  `ALTER TABLE game_players ADD COLUMN bid_counts TEXT NOT NULL DEFAULT ''`
+  `ALTER TABLE game_players ADD COLUMN bid_counts TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE games ADD COLUMN ladder_level INTEGER`,
+  `ALTER TABLE games ADD COLUMN ladder_stars INTEGER`
 ];
 
 /** Creates the tables on first use (once per database connection object). */
@@ -96,10 +99,10 @@ function insertStatements(db: D1Like, game: GameRecord): D1Statement[] {
   return [
     db
       .prepare(
-        `INSERT OR IGNORE INTO games (id, ended_at, kind, winning_score, rounds, bot_difficulty, winner_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO games (id, ended_at, kind, winning_score, rounds, bot_difficulty, winner_key, ladder_level, ladder_stars)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(game.id, game.endedAt, game.kind, game.winningScore, game.rounds, game.botDifficulty, game.winnerKey),
+      .bind(game.id, game.endedAt, game.kind, game.winningScore, game.rounds, game.botDifficulty, game.winnerKey, game.ladder?.level ?? null, game.ladder?.stars ?? null),
     ...game.players.map((p) =>
       db
         .prepare(
@@ -265,6 +268,22 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
     people.set(row.player_key, person);
   }
 
+  // Everyone's stars on the practice ladder: each one is kept once it's been earned.
+  const climbs = await db
+    .prepare(
+      `SELECT DISTINCT p.player_key, g.ladder_level AS level, g.ladder_stars AS stars
+       FROM games g JOIN game_players p ON p.game_id = g.id
+       WHERE g.ladder_stars > 0 AND p.kind = 'family'`
+    )
+    .all<{ player_key: string; level: number; stars: number }>();
+  for (const { player_key, level, stars } of climbs.results) {
+    const person = people.get(player_key);
+    if (!person) continue;
+    const won: number[] = [];
+    won[Number(level) - 1] = Number(stars);
+    person.ladder = addStars(person.ladder ?? [], won);
+  }
+
   return {
     people: [...people.values()],
     recent: await readRecent(db, 'family', recentLimit),
@@ -277,11 +296,11 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
 async function readRecent(db: D1Like, which: 'family' | 'practice', limit: number): Promise<RecentGame[]> {
   const games = await db
     .prepare(
-      `SELECT id, ended_at, kind, rounds, winning_score, bot_difficulty, winner_key
+      `SELECT id, ended_at, kind, rounds, winning_score, bot_difficulty, winner_key, ladder_level
        FROM games WHERE kind ${which === 'practice' ? '=' : '<>'} 'practice' ORDER BY ended_at DESC LIMIT ?`
     )
     .bind(limit)
-    .all<{ id: string; ended_at: number; kind: GameKind; rounds: number; winning_score: number; bot_difficulty: RecentGame['botDifficulty']; winner_key: string }>();
+    .all<{ id: string; ended_at: number; kind: GameKind; rounds: number; winning_score: number; bot_difficulty: RecentGame['botDifficulty']; winner_key: string; ladder_level: number | null }>();
   const recent: RecentGame[] = games.results.map((g) => ({
     id: g.id,
     endedAt: Number(g.ended_at),
@@ -289,6 +308,7 @@ async function readRecent(db: D1Like, which: 'family' | 'practice', limit: numbe
     rounds: Number(g.rounds),
     winningScore: Number(g.winning_score),
     botDifficulty: g.bot_difficulty ?? null,
+    ...(g.ladder_level && { level: Number(g.ladder_level) }),
     winnerKey: g.winner_key,
     players: []
   }));

@@ -5,12 +5,16 @@ import type { GameState, OwnedCard } from '../shared/types.ts';
 import { BID_SLOTS, highBidFrom, type GameRecord, type GameRecordPlayer, type RecordPlayerKind } from '../shared/stats.ts';
 import { cardValue } from './utils/cardUtils.ts';
 import { displayName, profileKey } from '../shared/players.ts';
+import { starsFor } from '../shared/ladder.ts';
 import type { Ctx } from './context.ts';
 
 export type SeatTally = Pick<
   GameRecordPlayer,
   'roundsMade' | 'zeroBids' | 'zeroBidsMade' | 'bidTotal' | 'tricksTotal' | 'sliders' | 'bidCounts' | 'earlyRounds' | 'lastHearts' | 'highBids'
->;
+> & {
+  /** The highest bid they've made (for the ladder's challenges; not kept in the stats). */
+  bestMade?: number;
+};
 
 export const emptyTally = (): SeatTally => ({
   roundsMade: 0,
@@ -70,7 +74,10 @@ export function tallyRound(ctx: Ctx, room: GameState): void {
     if (bid < BID_SLOTS) t.bidCounts[bid]++;
     if (bid >= highBidFrom(room.players.length)) t.highBids++;
     t.tricksTotal += p.tricksWon;
-    if (made) t.roundsMade++;
+    if (made) {
+      t.roundsMade++;
+      t.bestMade = Math.max(t.bestMade ?? 0, bid);
+    }
     if (bid === 0) {
       t.zeroBids++;
       if (made) t.zeroBidsMade++;
@@ -86,6 +93,7 @@ export function buildGameRecord(ctx: Ctx, room: GameState): GameRecord {
     const kind: RecordPlayerKind = p.isBot ? 'bot' : p.guestName ? 'guest' : 'family';
     const key = kind === 'bot' ? `bot:${p.botName}` : kind === 'guest' ? `guest:${p.guestName!.toLowerCase()}` : p.profile ? profileKey(p.profile.id) : p.selectedAvatar;
     const score = scores[seat];
+    const { bestMade: _bestMade, ...tally } = tallies[seat] ?? emptyTally();
     return {
       seat,
       key,
@@ -93,11 +101,16 @@ export function buildGameRecord(ctx: Ctx, room: GameState): GameRecord {
       name: displayName(p),
       score,
       place: 1 + scores.filter((s) => s > score).length,
-      ...(tallies[seat] ?? emptyTally()),
-      bidCounts: [...(tallies[seat] ?? emptyTally()).bidCounts]
+      ...tally,
+      bidCounts: [...tally.bidCounts]
     };
   });
   const winnerSeat = room.winner ? room.players.indexOf(room.winner) : -1;
+  const me = room.players.findIndex((p) => !p.isBot);
+  const ladder = room.ladder && {
+    level: room.ladder.level,
+    stars: starsFor(room.ladder.level, { ...players[me], won: me === winnerSeat, rounds: room.roundNumber, bestMade: tallies[me]?.bestMade ?? 0 })
+  };
   return {
     id: uuidv4(),
     endedAt: Date.now(),
@@ -105,6 +118,7 @@ export function buildGameRecord(ctx: Ctx, room: GameState): GameRecord {
     winningScore: room.winningScore ?? 5,
     rounds: room.roundNumber,
     botDifficulty: room.players.some((p) => p.isBot) ? (room.botDifficulty ?? 'medium') : null,
+    ...(ladder && { ladder }),
     winnerKey: (players[winnerSeat] ?? players.find((p) => p.place === 1) ?? players[0]).key,
     players
   };
@@ -113,7 +127,9 @@ export function buildGameRecord(ctx: Ctx, room: GameState): GameRecord {
 export function reportFinishedGame(ctx: Ctx, room: GameState): void {
   if (!ctx.reportGame) return;
   try {
-    ctx.reportGame(buildGameRecord(ctx, room));
+    const record = buildGameRecord(ctx, room);
+    room.ladder = record.ladder; // shows the stars on the result screen
+    ctx.reportGame(record);
   } catch (err) {
     console.error('Could not report the game to stats', err);
   }

@@ -42,7 +42,7 @@
   // lobby (the game was ended, or its start cancelled) means it's over.
   $: dealing = $page === 'offline' && phase === 'lobby' && !$gameState?.startCountdown;
   let dealt = false;
-  $: if ($page !== 'offline') dealt = false;
+  $: if ($page !== 'offline' || !$gameState) dealt = false;
   else if ($gameState && !dealing) dealt = true;
   else if ($gameState && dealt) backToTable();
 

@@ -228,6 +228,19 @@ describe.skipIf(!sqlite)('stats API', () => {
     expect(await send(good)).toBe(201); // corrections still work
   });
 
+  it('adds up the stars someone has earned on the practice ladder', async () => {
+    const env = { DB: sqlite!.sqliteD1() };
+    const send = async (body: unknown) => (await onLocalGame({ request: new Request('https://x.test/', { method: 'POST', body: JSON.stringify(body) }), env })).status;
+    const climb = (level: number, stars: number, won = true) =>
+      game([player(0, 'brad', won ? 2 : 0, won ? 1 : 2), player(1, 'bot:Player 2', 1, won ? 2 : 1)], { kind: 'practice', botDifficulty: 'easy', endedAt: Date.now(), ladder: { level, stars } });
+    for (const g of [climb(1, 3), climb(1, 5), climb(2, 1), climb(3, 0, false)]) expect(await send(g)).toBeLessThan(300);
+    expect(await send(climb(21, 1))).toBe(400);
+    expect(await send(climb(1, 8))).toBe(400);
+    const stats = await readStats(env.DB);
+    expect(stats.people.find((p) => p.key === 'brad')?.ladder).toEqual([7, 1]);
+    expect(stats.recentPractice.map((g) => g.level).sort()).toEqual([1, 1, 2, 3]);
+  });
+
   it('takes practice games played offline, but never changes one it already has', async () => {
     const env = { DB: sqlite!.sqliteD1(), STATS_SECRET: 'shh-its-a-secret' };
     const send = (body: unknown) =>
