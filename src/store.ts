@@ -38,6 +38,12 @@ export const introDone = writable(false);
 /** True while this device is watching a game it isn't playing in (it joins when the game ends). */
 export const watching = writable(false);
 
+/**
+ * Back from practice or the scoresheet, with the game server still to answer: the lobby shows
+ * straight away with just this device's person in it, until the real table arrives.
+ */
+export const connecting = writable(false);
+
 /** Server clock minus device clock (ms), so countdowns are right even if the device's clock is off. */
 export const serverClockOffset = writable(0);
 

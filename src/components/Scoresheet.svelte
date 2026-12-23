@@ -33,7 +33,7 @@
   import { soundEffects } from '../utils/soundEffects';
   import { showToast } from '../utils/toast';
   import BidSelector from './BidSelector.svelte';
-  import RoundTable from './RoundTable.svelte';
+  import ScoringTable from './ScoringTable.svelte';
   import ScoresheetGrid from './ScoresheetGrid.svelte';
   import StatsSheet from './StatsSheet.svelte';
   import Icon from './ui/Icon.svelte';
@@ -75,18 +75,18 @@
   // ---------------------------------------------------------------------------
   /** A seat picked out by tapping: to change its bid, or to swap seats while setting up. */
   let editing: number | null = null;
-  /** The paper-style sheet (to start with), or this hand's bids round the table. Remembered on this device. */
-  const VIEW_KEY = 'boa_whist_scoresheet_view';
-  let paper = true;
+  /** Everyone round the table (to start with), or the paper-style sheet. Remembered on this device. */
+  const VIEW_KEY = 'boa_whist_scoresheet_main';
+  let paper = false;
   try {
-    paper = localStorage.getItem(VIEW_KEY) !== 'bids';
+    paper = localStorage.getItem(VIEW_KEY) === 'sheet';
   } catch {
-    /* storage blocked: start with the sheet */
+    /* storage blocked: start with the table */
   }
   function switchView() {
     paper = !paper;
     try {
-      localStorage.setItem(VIEW_KEY, paper ? 'sheet' : 'bids');
+      localStorage.setItem(VIEW_KEY, paper ? 'sheet' : 'table');
     } catch {
       /* storage blocked: it just isn't remembered */
     }
@@ -102,6 +102,7 @@
   $: [bidsLabel, overUnder] = bidBalanceText(totalOf(sheet.bids)).split(' · ');
   $: gotIt = sheet.marking?.filter(Boolean).length ?? 0;
   $: adds = !sheet.marking || resultPossible(sheet.bids as number[], sheet.marking);
+  let stage: 'setup' | 'draw' | 'bidding' | 'playing' | 'marking' | 'won';
   $: stage = settingUp
     ? 'setup'
     : drawing !== null
@@ -163,7 +164,6 @@
       return false;
     }
     sheet = { ...sheet, players: [...sheet.players, { key, name }] };
-    soundEffects.playAvatarSelect();
     return true;
   }
   function removePlayer(key: string) {
@@ -195,7 +195,8 @@
     const n = sheet.players.length;
     const landing = dealerOf(sheet);
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    let left = calm ? 0 : Math.max(2, Math.ceil(14 / n)) * n;
+    // It sets off from anywhere, so where it starts doesn't give away where it will stop.
+    let left = calm ? 0 : 14 + Math.floor(Math.random() * n);
     drawn = false;
     const hop = () => {
       drawing = (((landing - left) % n) + n) % n;
@@ -237,6 +238,13 @@
     step({ ...emptySheet(), target: sheet.target, players: sheet.players });
   }
 
+  $: setupHint =
+    editing !== null && sheet.players[editing]
+      ? `Tap who ${sheet.players[editing].name} swaps places with`
+      : sheet.players.length < 2
+        ? 'Tap yourself, then everyone clockwise'
+        : 'Clockwise from you. Tap two to swap them.';
+
   $: standings = sheet.players.map((p, seat) => ({ ...p, seat, score: scores[seat] })).sort((a, b) => b.score - a.score);
 </script>
 
@@ -245,12 +253,12 @@
     <button class="icon-btn" type="button" aria-label="Close the scoresheet" on:click={backToTable}><Icon name="close" /></button>
     <div class="title">
       <h1>{settingUp ? 'Scoresheet' : winner !== null ? 'Final scores' : `Hand ${sheet.rounds.length + 1}`}</h1>
-      <p>{settingUp ? 'For playing with real cards' : `First to ${sheet.target}${dealer !== null && drawing === null && winner === null ? ` · ${sheet.players[dealer].name} deals` : ''}`}</p>
+      <p role={settingUp ? 'status' : undefined}>{settingUp ? setupHint : `First to ${sheet.target}${dealer !== null && drawing === null && winner === null ? ` · ${sheet.players[dealer].name} deals` : ''}`}</p>
     </div>
     {#if !settingUp}
       <button class="icon-btn" type="button" aria-label="Undo" disabled={!past.length || drawing !== null} on:click={undo}><Icon name="undo" /></button>
-      <button class="view" type="button" aria-label={paper ? "Show this hand's bids round the table" : 'Show the scoresheet'} disabled={drawing !== null} on:click={switchView}>
-        <Icon name={paper ? 'table' : 'sheet'} size={20} /> {paper ? 'Bids' : 'Sheet'}
+      <button class="view" type="button" aria-label={paper ? 'Show everyone round the table' : 'Show the scoresheet'} disabled={drawing !== null} on:click={switchView}>
+        <Icon name={paper ? 'table' : 'sheet'} size={20} /> {paper ? 'Table' : 'Sheet'}
       </button>
     {/if}
   </header>
@@ -265,33 +273,34 @@
         on:restart={newTable}
       />
     {:else}
-    <RoundTable
+    <ScoringTable
+      {stage}
+      hand={sheet.rounds.length}
+      {winner}
+      lastMade={sheet.rounds[sheet.rounds.length - 1]?.made ?? null}
       players={sheet.players}
       scores={settingUp || stage === 'draw' ? null : scores}
       bids={sheet.bids}
       dealer={stage === 'draw' || stage === 'won' ? (drawn ? dealer : null) : dealer}
-      active={drawing ?? (stage === 'won' ? winner : stage === 'marking' ? null : settingUp ? editing : bidding)}
+      active={drawing ?? (stage === 'won' || stage === 'marking' ? null : settingUp ? editing : bidding)}
       marking={sheet.marking}
       action={seatAction}
       on:seat={(e) => tapSeat(e.detail)}
     >
       {#if settingUp && !sheet.players.length}
         <p class="mid">Nobody's sat down yet</p>
-      {:else if settingUp && sheet.players.length > 1}
-        <p class="mid">{editing === null ? 'Tap two seats to swap them' : `Swap ${sheet.players[editing].name} with…`}</p>
       {:else if stage === 'draw'}
         <p class="mid big">{drawn && dealer !== null ? `${sheet.players[dealer].name} deals!` : 'Who deals first?'}</p>
-      {:else if stage === 'bidding' || stage === 'playing' || stage === 'marking'}
+      {:else if stage === 'bidding' || stage === 'marking'}
         <p class="mid big">{bidsLabel}</p>
         {#if stage !== 'bidding' && overUnder}<p class="mid big">{overUnder}</p>{/if}
       {/if}
-    </RoundTable>
+    </ScoringTable>
     {/if}
   </section>
 
   <section class="panel">
     {#if stage === 'setup'}
-      <p class="lede">Tap yourself, then everyone <strong>clockwise</strong> (to your left).</p>
       <ul class="tray">
         {#each familyFaces as face (face)}
           {@const seat = seatOf.get(face)}
@@ -351,8 +360,8 @@
         </p>
       </div>
     {:else if stage === 'playing'}
-      <p class="prompt">All bids are in. Play the hand!</p>
-      <button class="btn btn-primary btn-block" type="button" on:click={finishHand}>Hand finished</button>
+      <p class="prompt">{bidsLabel}{overUnder ? `, ${overUnder}` : ''}. Play the hand!</p>
+      <button class="btn btn-primary btn-block" type="button" on:click={finishHand}>Score the hand</button>
     {:else if stage === 'marking'}
       <p class="prompt">Tap everyone who <strong>got their bid</strong></p>
       {#if !adds}<p class="warn" role="status">Is that right? It doesn't add up to {TRICKS_PER_ROUND} tricks.</p>{/if}
@@ -460,19 +469,10 @@
     margin: 0 auto;
     min-height: 0;
   }
-  .lede,
   .prompt,
   .warn {
     margin: 0;
     text-align: center;
-  }
-  .lede {
-    color: var(--on-felt-muted);
-    font-size: 0.95rem;
-    line-height: 1.3;
-  }
-  .lede strong {
-    color: var(--on-felt);
   }
   .prompt {
     font-family: var(--font-display);
@@ -514,6 +514,7 @@
   .pick {
     width: 100%;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: 0.25rem;
     padding: 0;
@@ -729,6 +730,12 @@
     background: #1b4261;
   }
 
+  @media (max-height: 700px) {
+    .setup .panel {
+      gap: 0.4rem;
+    }
+  }
+
   /* Landscape: the table on the left, what to do next on the right. */
   @media (orientation: landscape) and (min-width: 640px) {
     .sheet-page {
@@ -755,7 +762,30 @@
       grid-template-columns: repeat(8, minmax(0, 1fr));
     }
     .pick {
-      font-size: 0.8rem;
+      font-size: min(0.8rem, 1.6vw);
+    }
+    .won .panel {
+      gap: 0.25rem;
+    }
+    .extras {
+      gap: 4px 10px;
+    }
+    .won .paper {
+      padding: 0.5rem 0.8rem;
+    }
+    .won .paper h2 {
+      font-size: 1.25rem;
+    }
+    .won .standings {
+      margin-top: 0.3rem;
+      font-size: 0.9rem;
+    }
+    .won .standings li {
+      padding: 0 0.5rem;
+      line-height: 1.25;
+    }
+    .won .standings .num {
+      font-size: 1rem;
     }
   }
 </style>

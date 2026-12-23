@@ -58,6 +58,17 @@ export function asMe(player: Player): Me | null {
   return isFamilyFace(player.selectedAvatar) ? { kind: 'family', avatar: player.selectedAvatar } : null;
 }
 
+/** The other way round: this person sitting at a table (with no `who`, someone who hasn't sat down). */
+export const asPlayer = (who: Me | null, playerId: string): Player => ({
+  playerId,
+  hand: [],
+  tricksWon: 0,
+  selectedAvatar: who?.kind === 'family' ? who.avatar : AvatarChoice.UNDEFINED,
+  guestName: who?.kind === 'guest' ? who.name : undefined,
+  profile: who?.kind === 'profile' ? { id: who.id, name: who.name } : undefined,
+  picture: who?.kind === 'profile' ? who.picture : undefined
+});
+
 /** The same person, whatever their name and photo are now. */
 export function samePerson(a: Me | null, b: Me | null): boolean {
   if (a?.kind === 'family' && b?.kind === 'family') return a.avatar === b.avatar;

@@ -1,8 +1,10 @@
 // Centralized socket event handlers
-import { gameState, localSocketId, playerToken, roomId, serverClockOffset, watching } from '../store';
+import { connecting, gameState, introDone, localSocketId, playerToken, roomId, serverClockOffset, watching } from '../store';
 import { get } from 'svelte/store';
-import type { GameState } from '../../shared/types';
+import { MAX_PLAYERS, type GameState } from '../../shared/types';
+import { isSeated } from '../../shared/players';
 import { socket } from '../socket';
+import { isElsewhere, me, sitDown, sittingOut } from './me';
 import { showToast } from './toast';
 
 type ErrorHandler = (message: string) => void;
@@ -22,6 +24,7 @@ let visibilityHandler: (() => void) | null = null;
 let onlineHandler: (() => void) | null = null;
 /** Watching, the game has ended, and we've asked to join: don't ask again until we hear back. */
 let joinRequested = false;
+let seatAsked = false;
 
 /** Re-joins the room (refreshes this socket's membership) and asks for the latest state. */
 export function rejoinRoom() {
@@ -40,7 +43,25 @@ export function registerErrorHandler(event: ErrorEvent, handler: ErrorHandler): 
   return () => errorHandlers.get(event)?.delete(handler);
 }
 
+/**
+ * The lobby is already showing us sitting down while it connects, so take the seat before showing the
+ * real table. Otherwise we'd vanish and drop in all over again. Asks once per connection.
+ */
+function takeSeatFirst(state: GameState): boolean {
+  const who = get(me);
+  if (seatAsked || !who || state.state !== 'lobby' || !get(introDone) || get(sittingOut) || isElsewhere(who, state)) return false;
+  const seated = state.players.filter(isSeated);
+  if (seated.length >= MAX_PLAYERS || seated.some((p) => p.playerId === state.viewerId)) return false;
+  seatAsked = true;
+  sitDown(state.roomId, who);
+  return true;
+}
+
 function onState(state: GameState) {
+  if (get(connecting)) {
+    if (takeSeatFirst(state)) return;
+    connecting.set(false);
+  }
   if (typeof state.serverNow === 'number') serverClockOffset.set(state.serverNow - Date.now());
   // Always assign a new array reference for Svelte reactivity
   gameState.set({ ...state, players: [...state.players] });
@@ -66,6 +87,7 @@ export function setupSocketHandlers() {
   // sockets silently miss room broadcasts and the UI appears frozen until a refresh.
   socket.on('connect', () => {
     localSocketId.set(socket.id);
+    seatAsked = false;
     rejoinRoom();
   });
 

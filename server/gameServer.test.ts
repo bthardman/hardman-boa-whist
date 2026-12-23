@@ -185,6 +185,21 @@ describe('game server', () => {
     expect(brad.state()?.winningScore).toBe(5);
   });
 
+  it('draws who starts at random, not always whoever joined first', async () => {
+    const { url } = await startServer();
+    const { brad } = await familyGame(url);
+    const starters = new Set<string>();
+    for (let game = 0; game < 40 && starters.size < 2; game++) {
+      const s = await brad.until((s) => s.state === 'bidding', 'the deal');
+      expect(s.currentPlayer).toBe(s.firstPlayer);
+      starters.add(s.players[s.firstPlayer].playerId);
+      brad.emit('cancel_game', { roomId: FAMILY_ROOM_ID });
+      await brad.until((s) => s.state === 'lobby', 'the lobby');
+      brad.emit('start_game', { roomId: FAMILY_ROOM_ID });
+    }
+    expect(starters.size).toBe(2);
+  });
+
   it("won't let someone who hasn't picked a picture start the game", async () => {
     const { url } = await startServer();
     const brad = await device(url);

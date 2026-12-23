@@ -4,9 +4,9 @@
   import { onDestroy, onMount } from 'svelte';
   import { AvatarChoice } from '../../shared/types';
   import { getAvatarData } from '../avatarData';
-  import { serverUrl, socket } from '../socket';
-  import { askingSolo, offlineGameInProgress } from '../offline/offlineGame';
+    import { askingSolo, offlineGameInProgress } from '../offline/offlineGame';
   import { openPage, page, playSolo } from '../utils/pages';
+  import { wakeServer } from '../utils/wakeServer';
 
   /** True after a refresh/reconnect mid-session: the server is awake, we're just catching up. */
   export let reconnecting = false;
@@ -37,29 +37,12 @@
   let messageTimer: ReturnType<typeof setInterval> | null = null;
   let stopped = false;
 
-  /** Pokes the server so a sleeping one starts waking straight away; repeats until it answers. */
-  async function wakeServer() {
-    while (!stopped) {
-      try {
-        const res = await fetch(`${serverUrl}/awake`, { cache: 'no-store' });
-        if (res.ok && (await res.json())?.ok) {
-          // Awake: connect now rather than waiting for the next automatic retry (up to 5s away).
-          if (!socket.connected) socket.connect();
-          return;
-        }
-      } catch {
-        /* still asleep (or offline): try again shortly */
-      }
-      await new Promise((r) => setTimeout(r, 3000));
-    }
-  }
-
   onMount(() => {
     timers.push(setTimeout(() => (visible = true), SHOW_AFTER_MS));
     timers.push(setTimeout(() => (longWait = true), LONG_WAIT_MS));
     timers.push(setTimeout(() => (unreachable = true), UNREACHABLE_MS));
     messageTimer = setInterval(() => (messageIndex = (messageIndex + 1) % messages.length), 2600);
-    if (!reconnecting && $page === 'table') void wakeServer();
+    if (!reconnecting && $page === 'table') void wakeServer(() => stopped);
   });
 
   onDestroy(() => {

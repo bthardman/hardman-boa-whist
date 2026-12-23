@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, afterUpdate } from 'svelte';
-  import { gameState, roomId, localPlayer, localSocketId, introDone } from '../store';
+  import { connecting, gameState, roomId, localPlayer, localSocketId, introDone } from '../store';
   import { get } from 'svelte/store';
   import { displayName, isSeated } from '../../shared/players';
   import { getPlayerAvatarUrl } from '../avatarUtils';
@@ -129,7 +129,7 @@
   $: elsewhere = !!$me && isElsewhere($me, $gameState);
   $: full = !iAmSeated && seatedCount >= MAX_PLAYERS;
   let lastTry = '';
-  $: if (!seatsHidden && $localPlayer && !offline) {
+  $: if (!seatsHidden && $localPlayer && !offline && !$connecting) {
     const now = asMe($localPlayer);
     if (!$me || $sittingOut || elsewhere || full || looksSame(now, $me)) lastTry = '';
     else {
@@ -140,7 +140,7 @@
       }
     }
   }
-  $: if ($sittingOut && iAmSeated && !offline) standUp($roomId);
+  $: if ($sittingOut && iAmSeated && !offline && !$connecting) standUp($roomId);
 
   // First time on this device: ask who it is.
   let asked = false;
@@ -154,7 +154,10 @@
     else sittingOut.set(false);
   }
 
-  $: status = elsewhere && $me
+  let noInternet = !navigator.onLine;
+  $: status = $connecting
+    ? noInternet ? 'No internet connection. You can still practice.' : 'Connecting to the table… You can practice while you wait.'
+    : elsewhere && $me
     ? `${nameOfMe($me)} is already here on another device.`
     : full
       ? 'The table is full. You can watch the game.'
@@ -202,7 +205,7 @@
   }
 
   $: startLabel = iAmSeated
-    ? solo ? 'Play' : `Play with ${seatedCount} people`
+    ? $connecting ? 'Practice' : solo ? 'Play' : `Play with ${seatedCount} people`
     : elsewhere && $me ? `Not ${nameOfMe($me)}?` : full ? 'The table is full' : !$me || $sittingOut ? 'Join the table' : 'Joining…';
   $: startBlocked = introPlaying || (!iAmSeated && !elsewhere && (full || (!!$me && !$sittingOut)));
 
@@ -221,6 +224,8 @@
     if (countdownTimer) clearInterval(countdownTimer);
   });
 </script>
+
+<svelte:window on:online={() => (noInternet = false)} on:offline={() => (noInternet = true)} />
 
 <div class="lobby stage-{introStage}">
   {#if introStage === 'pending' || introStage === 'pending_shrink'}
@@ -281,7 +286,7 @@
 
   {#if $gameState}
     <div class="controls" class:hidden={seatsHidden}>
-      <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (settingsOpen = true)}>
+      <button class="btn btn-ghost" type="button" disabled={introPlaying || $connecting} on:click={() => (settingsOpen = true)}>
         <Icon name="settings" size={20} /> Settings
       </button>
       <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (statsOpen = true)}>

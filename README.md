@@ -35,7 +35,7 @@ Not in the list? Tap **I'm not here** to [make a profile](#profiles), or **Just 
 
 ### 2. Bid
 
-Each round, every player is dealt **7 cards**. Starting with the first player and going round the table, each player picks a bid from **0 to 7**: the number of tricks they think they'll win.
+Each round, every player is dealt **7 cards**. Starting with the first player (drawn at random each game) and going round the table, each player picks a bid from **0 to 7**: the number of tricks they think they'll win.
 
 **The last bidder can't make the bids add up to 7.** There are exactly 7 tricks in a round, so this means at least one person is guaranteed to miss. The app greys out the forbidden number for the last bidder.
 
@@ -199,13 +199,15 @@ When there's a new version, the app updates itself the next time you open it wit
 Playing in person? Tap **Scoresheet** in the lobby (or on the "waking up" screen: it doesn't need the game server, or any signal once the app is [saved to your device](#practice)) and one person keeps score.
 
 1. **Seat everyone.** Tap yourself, then everyone clockwise. Add visitors by name, and tap two seats on the table to swap them. Choose the points to win.
-2. **Draw the first dealer.** It's picked at random, and the deal then moves one seat clockwise after every hand.
+2. **Draw the first dealer.** It's picked at random, and the deal then moves one seat clockwise after every hand. Everyone's character stands round the table, and the dealer deals the cards out.
 3. **Enter the bids.** It asks each person in turn, starting on the dealer's left. The dealer bids last and can't make the total 7. Tap a face to change a bid.
-4. **After the hand,** tap everyone who got their bid and save. Points are added and the deal moves on. The first to the target with a clear lead wins.
+4. **After the hand,** tap **Score the hand**, then everyone who got their bid and save. Points are added and the deal moves on. The first to the target with a clear lead wins.
 
-**Undo** steps back as far as you need. The game is written out like a paper scoresheet: a column each with their picture at the top, the bid small in the corner, the running score big, and who dealt down the side. Tap an old result to correct it. **Bids** swaps to this hand's bids, shown big round the table, and **Sheet** swaps back; you can enter bids and results on either. The game is saved on the device after every tap, so a locked phone or a refresh loses nothing.
+**Undo** steps back as far as you need. **Sheet** shows the game written out like a paper scoresheet: a column each with their picture at the top, the bid small in the corner, the running score big, and who dealt down the side. Tap an old result to correct it. **Table** swaps back to everyone round the table; you can enter bids and results on either. The cards the characters play are only for show: the app never sees your real ones. The game is saved on the device after every tap, so a locked phone or a refresh loses nothing.
 
-Finished games go to **Stats** under **In person**, kept apart from online games. With no signal they wait on the device and are sent later. The app never sees your cards, so in-person stats have the bid badges (High caller, Zero caller) but not Slider, Early bird or Final card heart.
+<p align="center"><img src="docs/screenshots/scoresheet.png" alt="The scoresheet: everyone's character round the table, throwing in cards, with their bids shown big" width="280" /></p>
+
+Finished games go to **Stats** under **In person**, kept apart from online games. With no signal they wait on the device and are sent later. Without seeing your cards, in-person stats have the bid badges (High caller, Zero caller) but not Slider, Early bird or Final card heart.
 
 ## Running it locally
 
@@ -284,7 +286,7 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `functions/api/` | The stats and profiles API, run by Cloudflare Pages: `/api/profiles` (needs the family passcode), `GET /api/pictures/<id>`, `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet and offline play), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
 | `stats/` | Stats and profile storage (Cloudflare D1 / SQLite), plus a local version for tests and `npm run stats-server` |
 | `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats, scoresheet) |
-| `src/components/Plaza.svelte` | The lobby's waiting area, where everyone drops in |
+| `src/components/CharacterTable.svelte` | Everyone's character round the card table: the lobby's waiting area (`Plaza.svelte`) and the scoresheet's animated table (`ScoringTable.svelte`) |
 | `src/utils/me.ts`, `src/utils/profiles.ts` | Who this device belongs to, and everyone's names and photos |
 | `shared/ladder.ts` | The practice ladder: every level, its stars and challenges |
 | `src/offline/` | Practice games: runs the code in `server/` on the device itself, in a background worker, and saves the game |

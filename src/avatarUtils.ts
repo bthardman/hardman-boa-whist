@@ -8,7 +8,7 @@ import type { AvatarFrame } from './utils/avatarFrame';
 /** One background colour per computer player (Player 2, 3, …), so they're easy to tell apart. */
 const BOT_COLOURS = ['#c2571a', '#2f855a', '#6b46c1', '#b83280', '#2c7a7b', '#9c6b13', '#c53030'];
 
-export function botColour(botName: string | undefined): string {
+function botColour(botName: string | undefined): string {
   const n = Number(botName?.match(/\d+/)?.[0] ?? 2);
   return BOT_COLOURS[(n - 2 + BOT_COLOURS.length) % BOT_COLOURS.length];
 }
@@ -25,26 +25,10 @@ const GUEST_COLOURS = ['#3b5bdb', '#0b7285', '#862e9c', '#d6336c', '#2b8a3e', '#
 
 const escapeXml = (text: string) => text.replace(/[<>&'"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
-export function nameColour(name: string): string {
+function nameColour(name: string): string {
   let hash = 0;
   for (const ch of name.toLowerCase()) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
   return GUEST_COLOURS[hash % GUEST_COLOURS.length];
-}
-
-const FAMILY_COLOURS: Record<string, string> = {
-  angela: '#d6336c',
-  afroditi: '#862e9c',
-  brad: '#1971c2',
-  carol: '#0c8599',
-  derek: '#2b8a3e',
-  rowan: '#e8590c',
-  tony: '#b8860b',
-  vanessa: '#5f3dc4'
-};
-/** The colour of someone's clothes in the lobby. */
-export function playerColour(player: Player): string {
-  if (player.isBot) return botColour(player.botName);
-  return FAMILY_COLOURS[player.selectedAvatar] ?? nameColour(displayName(player));
 }
 
 /** The picture for anyone without a photo: their initials (up to two) on a colour picked from their name. */
@@ -85,6 +69,16 @@ export function pictureForKey(key: string, name: string, profiles: Profile[]): s
   return photo ? photoUrl(photo, name) : guestAvatarUrl(name);
 }
 
+/** Initials on a head shape, for anyone without a photo. */
+const initialsHead = (name: string) => guestAvatarUrl(name, `<path transform="scale(1.2)" d="${HEAD_PATH}" fill="COLOUR"/>`);
+
+/** Someone's head, from their stats key and name. */
+export function headForKey(key: string, name: string, profiles: Profile[], frame: AvatarFrame = 1): string {
+  if (isFamilyFace(key)) return getAvatarData(key)[frame === 2 ? 'avatar2' : 'avatar1'];
+  const id = profileIdOf(key);
+  return id && profiles.find((p) => p.id === id)?.picture ? pictureForKey(key, name, profiles) : initialsHead(name);
+}
+
 /** Just the head, with nothing behind it, for standing on a body in the lobby. */
 export function getPlayerHeadUrl(player: Player, frame: AvatarFrame = 1): string {
   if (player.isBot) {
@@ -93,7 +87,7 @@ export function getPlayerHeadUrl(player: Player, frame: AvatarFrame = 1): string
     return `data:image/svg+xml,${encodeURIComponent(svg)}`;
   }
   if (!player.picture && (player.guestName || player.profile)) {
-    return guestAvatarUrl(displayName(player), `<path transform="scale(1.2)" d="${HEAD_PATH}" fill="COLOUR"/>`);
+    return initialsHead(displayName(player));
   }
   return getPlayerAvatarUrl(player, frame);
 }

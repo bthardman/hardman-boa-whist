@@ -154,6 +154,8 @@ export function beginGame(ctx: Ctx, room: GameState): string | null {
   if (problem) return problem;
   moveSpectatorsToWatching(ctx, room);
   ctx.tallies.set(room.roomId, room.players.map(emptyTally));
+  // Anyone could be first to bid, not just whoever joined the table first. It moves round from there.
+  room.firstPlayer = Math.floor(Math.random() * room.players.length);
   startNextRound(ctx, room, true);
   return null;
 }
