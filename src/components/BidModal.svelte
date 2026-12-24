@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The "your bid" panel shown in the middle of the table when it's your turn to bid.
+  // The "your bid" panel shown in the middle of the table when it's your turn to bid. Everyone's
+  // characters stay in view above it, with the bids they've made.
   import type { Player } from '../../shared/types';
   import BidSelector from './BidSelector.svelte';
   import { displayName } from '../../shared/players';
@@ -25,9 +26,7 @@
 
   $: others = players.filter((p) => p.playerId !== localPlayerId);
   $: total = totalBids(players);
-  $: bidders = others.filter((p) => typeof p.bid === 'number');
-  $: waiting = others.filter((p) => typeof p.bid !== 'number');
-  $: remainingBidders = waiting.length;
+  $: waiting = others.filter((p) => typeof p.bid !== 'number').length;
   $: bidMarkers = (() => {
     const markers: Record<number, { avatarUrl: string; label: string }[]> = {};
     for (const p of others) {
@@ -47,40 +46,18 @@
 <section class="sheet bid-panel" aria-labelledby="bid-title">
   <h2 id="bid-title">How many tricks will you win?</h2>
   <p class="context">
-    {#if total === 0 && remainingBidders === others.length}
+    {#if total === 0 && waiting === others.length}
       You're first to bid. There are {TRICKS_PER_ROUND} tricks this round.
     {:else}
-      Bids so far add up to <strong class="num">{total}</strong> of {TRICKS_PER_ROUND} tricks.
+      Bids so far add up to <strong class="num">{total}</strong> of {TRICKS_PER_ROUND} tricks{waiting ? `, with ${waiting} still to bid` : ''}.
     {/if}
   </p>
-
-  {#if bidders.length}
-    <ul class="bids-so-far" aria-label="Bids so far">
-      {#each bidders as p (p.playerId)}
-        <li>
-          <img class="avatar" src={getPlayerAvatarUrl(p)} alt="" />
-          <span class="who">{displayName(p)}</span>
-          <span class="what">bid <strong class="num">{p.bid}</strong></span>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-
-  {#if waiting.length}
-    <p class="still-to-bid">
-      <span class="label">Still to bid after you:</span>
-      <span class="faces" aria-hidden="true">
-        {#each waiting as p (p.playerId)}<img class="avatar" src={getPlayerAvatarUrl(p)} alt="" />{/each}
-      </span>
-      <span class="names">{waiting.map(displayName).join(', ')}</span>
-    </p>
-  {/if}
 
   <BidSelector forbidden={forbiddenBid} {bidMarkers} disabled={submitted} on:bid={onBid} />
 
   {#if forbiddenBid !== null}
     <p class="rule">
-      You bid last, so you can't pick <strong class="num">{forbiddenBid}</strong> — the bids can't add up to exactly {TRICKS_PER_ROUND}.
+      You're last, so you can't bid <strong class="num">{forbiddenBid}</strong>: the bids can't add up to {TRICKS_PER_ROUND}.
     </p>
   {/if}
 </section>
@@ -102,63 +79,6 @@
     color: var(--ink);
     font-size: 1.2em;
   }
-  .bids-so-far {
-    list-style: none;
-    margin: 0 0 0.9rem;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
-  }
-  .bids-so-far li {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.2rem 0.7rem 0.2rem 0.2rem;
-    border-radius: 999px;
-    background: white;
-    box-shadow: inset 0 0 0 1px var(--paper-line);
-    font-size: 0.95rem;
-  }
-  .bids-so-far .avatar {
-    width: 30px;
-    height: 30px;
-    border-width: 2px;
-    border-color: white;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  }
-  .who {
-    font-weight: 700;
-  }
-  /* Separate from (and quieter than) the bids already made, which matter most. */
-  .still-to-bid {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    align-items: center;
-    gap: 0.3rem 0.45rem;
-    margin: -0.3rem 0 0.8rem;
-    color: var(--ink-soft);
-    font-size: 0.9rem;
-  }
-  .still-to-bid .faces {
-    display: flex;
-  }
-  .still-to-bid .avatar {
-    width: 24px;
-    height: 24px;
-    margin-left: -6px;
-    border-width: 2px;
-    border-color: white;
-  }
-  .still-to-bid .avatar:first-child {
-    margin-left: 0;
-  }
-  .what strong {
-    font-size: 1.25em;
-    color: var(--ink);
-  }
   @media (min-width: 700px) and (min-height: 700px) {
     .bid-panel {
       width: min(100%, 640px);
@@ -171,13 +91,13 @@
       font-size: 1.15rem;
     }
   }
-  /* Narrow phones: chips show the (coloured) picture and bid only, so they fit on one row. */
   @media (max-width: 520px) {
-    .bids-so-far .who {
-      display: none;
-    }
     .bid-panel h2 {
-      font-size: 1.45rem;
+      font-size: min(1.45rem, 6.2vw);
+    }
+    .rule {
+      font-size: 0.85rem;
+      line-height: 1.3;
     }
   }
   .rule {
@@ -191,7 +111,7 @@
   }
   /*
    * Screens under 900px tall (phones, landscape tablets and laptops): tighter spacing so the panel
-   * fits between the seats and the hand.
+   * fits between everyone's faces and the hand.
    */
   @media (max-height: 899px) {
     .bid-panel {
@@ -205,23 +125,31 @@
       margin: 0.2rem 0 0.7rem;
       font-size: 1rem;
     }
-    .bids-so-far {
-      margin-bottom: 0.5rem;
-    }
-    .bids-so-far li {
-      font-size: 0.88rem;
-    }
-    .bids-so-far .avatar {
-      width: 24px;
-      height: 24px;
-    }
-    .still-to-bid {
-      margin: -0.2rem 0 0.5rem;
-      font-size: 0.85rem;
-    }
     .rule {
       margin-top: 0.6rem;
       padding: 0.4rem 0.7rem;
+    }
+  }
+  /* Sideways phones. */
+  @media (max-height: 520px) {
+    .bid-panel {
+      padding: 0.35rem 0.8rem 0.5rem;
+    }
+    .bid-panel :global(.key) {
+      min-height: 44px;
+    }
+    .bid-panel h2 {
+      font-size: min(1.15rem, 3.4vw);
+    }
+    .context {
+      margin: 0;
+      font-size: 0.85rem;
+    }
+    .rule {
+      margin-top: 0.4rem;
+      padding: 0.25rem 0.5rem;
+      font-size: 0.8rem;
+      line-height: 1.25;
     }
   }
 </style>

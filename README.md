@@ -53,7 +53,7 @@ Players who have already played to the current trick (or already bid) are dimmed
 
 The top of the screen shows the **bid balance**, e.g. **Bids 9/7 · 2 over**: the total bid against the 7 tricks. Over means not everyone can make their bid; under means there are tricks to spare. The same appears on the table between tricks and in the 📊 scores.
 
-**Reactions:** tap your own picture to send a quick reaction ("What a play", "Slider", "Ouch", "Haha", "Got 'em", "Incoming"). Everyone at the table sees it as a speech bubble.
+**Reactions:** tap your own picture to send a quick reaction ("What a play", "Slider", "Ouch", "Haha", "Got 'em", "Incoming"). Everyone at the table sees it as a speech bubble, and your character jumps.
 
 ### 4. Score
 
@@ -153,7 +153,7 @@ Only games played to the end count. A game that's ended early (**End game**, or 
 
 ## If someone drops out
 
-If a player loses connection mid-game, their seat is marked **Away**. The table waits 20 seconds for them to come back, then plays a sensible move for them, using the same thinking as a Medium computer player. Anyone at the table can tap **Play for … now** to skip the wait. When the player reconnects, they carry on from where they left off.
+If a player loses connection mid-game, their seat is marked **Away**. The table waits 20 seconds for them to come back, then plays a sensible move for them, using the same thinking as a Medium computer player. Anyone at the table can tap **Play now** to skip the wait. When the player reconnects, they carry on from where they left off.
 
 **Switching device mid-game:** if your seat shows **Away** (say your phone died), open the game on another device. It watches the game and offers **Take over your seat**: tap your picture, confirm, and carry on with your cards.
 
@@ -287,6 +287,7 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `stats/` | Stats and profile storage (Cloudflare D1 / SQLite), plus a local version for tests and `npm run stats-server` |
 | `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats, scoresheet) |
 | `src/components/CharacterTable.svelte` | Everyone's character round the card table: the lobby's waiting area (`Plaza.svelte`) and the scoresheet's animated table (`ScoringTable.svelte`) |
+| `src/components/GameTable.svelte`, `src/utils/tableLayout.ts` | The table in a game: everyone's character standing round it, dealing, putting down cards and picking up tricks, and where they all fit on any screen |
 | `src/utils/me.ts`, `src/utils/profiles.ts` | Who this device belongs to, and everyone's names and photos |
 | `shared/ladder.ts` | The practice ladder: every level, its stars and challenges |
 | `src/offline/` | Practice games: runs the code in `server/` on the device itself, in a background worker, and saves the game |

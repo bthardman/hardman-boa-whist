@@ -6,12 +6,15 @@
   import { fade } from 'svelte/transition';
   import { headForKey } from '../avatarUtils';
   import { avatarFrame } from '../utils/avatarFrame';
+  import { REACHED, REACH_EASING, dealFlights, isCalm, newId, type Flight, type Point } from '../utils/characterMotion';
   import { SUIT_SYMBOL, TRICKS_PER_ROUND } from '../utils/gameUtils';
   import { pretendHand, type PretendTrick } from '../utils/pretendHand';
   import { profiles } from '../utils/profiles';
   import type { SheetPlayer } from '../utils/scoresheet';
   import { soundEffects } from '../utils/soundEffects';
   import CharacterTable from './CharacterTable.svelte';
+  import FlyingCards from './FlyingCards.svelte';
+  import Reach from './Reach.svelte';
   import Icon from './ui/Icon.svelte';
 
   export let players: SheetPlayer[];
@@ -32,7 +35,7 @@
   export let action: ((seat: number) => string) | null = null;
 
   const dispatch = createEventDispatcher<{ seat: number }>();
-  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const calm = isCalm();
   const entrance = stage === 'setup';
   let table: CharacterTable;
 
@@ -58,8 +61,6 @@
   // ---------------------------------------------------------------------------
   // The show. Each stage starts from a clean table, so nothing carries over from the last one.
   // ---------------------------------------------------------------------------
-  type Point = [number, number];
-  type Flight = { id: number; from: Point; to: Point; delay: number; ms: number; spin: number };
   /** Cards in the air, face down. */
   let flights: Flight[] = [];
   /** The trick on the table. */
@@ -70,7 +71,6 @@
   let arm: { id: number; seat: number; from: Point; to: Point; ms: number } | null = null;
   /** Seats with a "+1" floating up. */
   let plusOnes: number[] = [];
-  let nextId = 0;
 
   const timers = new Set<ReturnType<typeof setTimeout>>();
   function later(fn: () => void, ms: number) {
@@ -97,17 +97,7 @@
 
   function deal(from: number) {
     if (calm) return;
-    const n = players.length;
-    const gap = Math.min(75, 1600 / (n * TRICKS_PER_ROUND));
-    const start = shoulderOf(from);
-    flights = Array.from({ length: n * TRICKS_PER_ROUND }, (_, i) => ({
-      id: nextId++,
-      from: start,
-      to: shoulderOf((from + 1 + i) % n),
-      delay: i * gap,
-      ms: 300,
-      spin: 200
-    }));
+    flights = dealFlights(players.map((_, seat) => shoulderOf(seat)), from, TRICKS_PER_ROUND);
   }
 
   /** One card every so often, however many are playing. */
@@ -124,13 +114,13 @@
       plays.forEach((play, i) =>
         later(() => {
           trick = [...trick, play];
-          arm = { id: nextId++, seat: play.seat, from: shoulderOf(play.seat), to: landing(play.seat), ms: REACH_MS };
+          arm = { id: newId(), seat: play.seat, from: shoulderOf(play.seat), to: landing(play.seat), ms: REACH_MS };
         }, i * TURN_MS)
       );
       const allIn = plays.length * TURN_MS + 300;
       later(() => {
         taking = takes;
-        arm = { id: nextId++, seat: takes, from: shoulderOf(takes), to: table.tableSpot(players[takes].key, 0), ms: GRAB_MS };
+        arm = { id: newId(), seat: takes, from: shoulderOf(takes), to: table.tableSpot(players[takes].key, 0), ms: GRAB_MS };
       }, allIn);
       later(() => {
         trick = [];
@@ -151,7 +141,7 @@
       return [x + jitter(60), y + jitter(30)];
     }));
     flights = cards.map((from, i) => ({
-      id: nextId++,
+      id: newId(),
       from,
       to: [900 + Math.random() * 200, -120 + Math.random() * 240],
       delay: 150 + Math.max(0, from[0] + 80) * 1.5 + i * 6,
@@ -189,19 +179,6 @@
   onMount(() => void (ready = true));
   $: if (ready) show(stage, hand);
 
-  function fly(node: HTMLElement, f: Flight) {
-    const at = ([x, y]: Point, turn: number) => `translate(${x}px, ${y}px) rotate(${turn}deg)`;
-    const animation = node.animate([{ transform: at(f.from, 0) }, { transform: at(f.to, f.spin) }], {
-      delay: f.delay,
-      duration: f.ms,
-      easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)',
-      fill: 'both'
-    });
-    animation.onfinish = () => {
-      flights = flights.filter((other) => other !== f);
-    };
-    return { destroy: () => animation.cancel() };
-  }
   /** A card goes out in someone's hand, stays where they drop it, and leaves in the winner's. */
   function played(node: HTMLElement, { seat }: { seat: number; taker: number | null }) {
     const [x, y] = shoulderOf(seat);
@@ -225,15 +202,6 @@
         );
       }
     };
-  }
-  /** How far through the movement the hand gets there; the rest is bringing it back. */
-  const REACHED = 0.45;
-  const REACH_EASING = 'cubic-bezier(0.3, 0, 0.3, 1)';
-  function reach(node: HTMLElement, { from: [x, y], to, ms }: NonNullable<typeof arm>) {
-    const [dx, dy] = [to[0] - x, to[1] - y];
-    node.style.transform = `translate(${x}px, ${y}px) rotate(${Math.atan2(dy, dx)}rad)`;
-    const rest = `calc(var(--w) * 0.2)`;
-    node.animate([{ width: rest, easing: REACH_EASING }, { width: `${Math.hypot(dx, dy)}px`, offset: REACHED, easing: 'ease-in-out' }, { width: rest }], { duration: ms }).onfinish = () => (arm = null);
   }
   const isRed = (suit: string) => suit === 'hearts' || suit === 'diamonds';
 </script>
@@ -261,11 +229,9 @@
         </span>
       {/each}
       {#if arm}
-        {#key arm.id}<span class="arm" use:reach={arm} aria-hidden="true"></span>{/key}
+        {#key arm.id}<Reach from={arm.from} to={arm.to} ms={arm.ms} on:done={() => (arm = null)} />{/key}
       {/if}
-      {#each flights as f (f.id)}
-        <span class="card back" use:fly={f} aria-hidden="true"></span>
-      {/each}
+      <FlyingCards bind:flights />
     </svelte:fragment>
 
     <svelte:fragment slot="tag" let:i>
@@ -305,11 +271,6 @@
     height: calc(var(--card) * 1.4);
     border-radius: calc(var(--card) * 0.14);
   }
-  .back {
-    border: max(1px, calc(var(--card) * 0.07)) solid #eef4f8;
-    background: repeating-linear-gradient(45deg, #1f6f9c 0 3px, #2f8fc4 3px 6px);
-    box-shadow: 0 1px 3px rgba(3, 14, 24, 0.5);
-  }
   .face {
     display: grid;
     place-content: center;
@@ -325,29 +286,6 @@
   }
   .face.red {
     color: #d5263c;
-  }
-  /* Matches the arms in CharacterTable. */
-  .arm {
-    --thick: calc(var(--w) * 0.055);
-    position: absolute;
-    top: calc(var(--thick) / -2);
-    left: 0;
-    width: calc(var(--w) * 0.2);
-    height: var(--thick);
-    border-radius: 999px;
-    background: #56636e;
-    transform-origin: 0 50%;
-  }
-  .arm::after {
-    content: '';
-    position: absolute;
-    right: calc(var(--w) * -0.05);
-    top: 50%;
-    width: calc(var(--w) * 0.1);
-    height: calc(var(--w) * 0.1);
-    border-radius: 50%;
-    background: #cfd8df;
-    transform: translateY(-50%);
   }
   .points {
     color: #ffd36b;

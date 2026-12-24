@@ -1,11 +1,11 @@
 <script lang="ts">
   import { gameState, localPlayer, localPlayerIndex, roomId, serverClockOffset, introDone } from '../store';
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { fly, fade, scale } from 'svelte/transition';
-  import { backOut } from 'svelte/easing';
   import type { EmoteId, Player } from '../../shared/types';
   import { EMOTES } from '../../shared/types';
   import Card from './Card.svelte';
+  import GameTable from './GameTable.svelte';
   import Seat from './Seat.svelte';
   import BidModal from './BidModal.svelte';
   import Scoreboard from './Scoreboard.svelte';
@@ -15,6 +15,7 @@
   import { socket } from '../socket';
   import { displayName } from '../../shared/players';
   import { getPlayerAvatarUrl } from '../avatarUtils';
+  import { isCalm } from '../utils/characterMotion';
   import { playInFlight } from '../utils/playInFlight';
   import { registerErrorHandler } from '../utils/socketHandlers';
   import { showToast } from '../utils/toast';
@@ -160,12 +161,8 @@
   let viewportW = 1024;
   $: isTablet = viewportW >= 700 && viewportH >= 700;
   $: cardW = Math.round(Math.max(58, Math.min(isTablet ? 132 : 108, handWidth / 4.6, viewportH * 0.15)));
-  // Short "1/2" tallies only when seats are squeezed; otherwise spell out "Won 1 of 2".
   $: textScale = $textSize === 'largest' ? 1.3 : $textSize === 'large' ? 1.15 : 1;
-  // Short landscape tablets put each opponent's details beside their avatar (see the CSS), so seats are wider.
   $: isShortLandscape = viewportW > viewportH && viewportW >= 700 && viewportH >= 521 && viewportH < 800;
-  $: seatWidth = isShortLandscape ? 190 : isTablet ? 150 : 95;
-  $: compactSeats = opponents.length * seatWidth * textScale > viewportW;
   $: spread = hand.length > 1 ? Math.min(cardW * 0.72, (handWidth - cardW - 36) / (hand.length - 1)) : 0;
 
   // ---- Screen-edge flash when your turn starts ----
@@ -202,22 +199,21 @@
     prevLocalTurnToPlay = isLocalTurnToPlay;
   }
 
-  // ---- Bid announcements ("Carol bid 2") ----
-  let announcement: string | null = null;
-  let announcementTimer: ReturnType<typeof setTimeout> | null = null;
+  // ---- Everyone says their bid ----
+  let bidSaid: Record<string, { text: string }> = {};
   let prevBids: Record<string, number | undefined> = {};
+  let bidTimer: ReturnType<typeof setTimeout> | null = null;
   $: if (state) {
     if (phase === 'bidding') {
       const newlyBid = players.find((p) => typeof p.bid === 'number' && typeof prevBids[p.playerId] !== 'number');
       if (newlyBid && newlyBid.playerId !== $localPlayer?.playerId) {
-        announcement = `${nameOf(newlyBid)} bid ${newlyBid.bid}`;
-        if (announcementTimer) clearTimeout(announcementTimer);
-        announcementTimer = later(() => (announcement = null), scaleMs(1800));
+        bidSaid = { [newlyBid.playerId]: { text: `Bid ${newlyBid.bid}` } };
+        if (bidTimer) clearTimeout(bidTimer);
+        bidTimer = later(() => (bidSaid = {}), 2800);
       }
       prevBids = Object.fromEntries(players.map((p) => [p.playerId, p.bid]));
     } else {
       prevBids = {};
-      announcement = null;
     }
   }
 
@@ -248,12 +244,12 @@
     prevRound = state.roundNumber;
   }
 
-  // ---- Trick result: sound when the last card lands, then sweep the cards to the winner ----
+  // ---- Trick result: a sound once the last card lands ----
   let resolvedKey = '';
   let trickWinnerId: string | null = null;
-  let collect: { fromX: number; fromY: number; toX: number; toY: number; count: number } | null = null;
-  let tableEl: HTMLElement;
-  let boardEl: HTMLElement;
+  let myArea: HTMLElement | null = null;
+  /** Whose arms are out over the table. */
+  let reaching: string[] = [];
 
   $: if (isTrickResolving && state) {
     const key = `${state.roundNumber}-${state.players.map((p) => p.hand.length).join('')}`;
@@ -266,36 +262,31 @@
     }
   }
 
-  // A new round starts with nobody highlighted.
-  $: if (phase !== 'tricks' && trickWinnerId && !collect) trickWinnerId = null;
-
-  // When the table clears after a full trick, animate a little pile to the winner's seat.
+  // Whoever won it is lit up while they gather the cards in.
   let wasResolving = false;
   $: {
-    if (wasResolving && !isTrickResolving && phase === 'tricks' && trickWinnerId) void sweepTrickTo(trickWinnerId, players.length);
+    if (wasResolving && !isTrickResolving && trickWinnerId) {
+      const id = trickWinnerId;
+      if (id === $localPlayer?.playerId) later(() => seat?.jump(0.6), scaleMs(700));
+      later(() => trickWinnerId === id && !isTrickResolving && (trickWinnerId = null), scaleMs(1600));
+    }
     wasResolving = isTrickResolving;
   }
 
-  async function sweepTrickTo(winnerId: string, count: number) {
-    await tick();
-    const seatEl = boardEl?.querySelector(`[data-seat-id="${winnerId}"] .portrait`);
-    if (!seatEl || !tableEl) return;
-    const from = tableEl.getBoundingClientRect();
-    const to = seatEl.getBoundingClientRect();
-    collect = {
-      fromX: from.left + from.width / 2,
-      fromY: from.top + from.height / 2,
-      toX: to.left + to.width / 2,
-      toY: to.top + to.height / 2,
-      count
-    };
-    const highlightId = winnerId;
-    later(() => {
-      collect = null;
-    }, scaleMs(900));
-    later(() => {
-      if (trickWinnerId === highlightId) trickWinnerId = null;
-    }, scaleMs(1600));
+  // ---- End of the round: a moment to cheer whoever made their bid, then the scores ----
+  let seat: Seat | undefined;
+  const made = (p: Player) => phase === 'round_end' && typeof p.bid === 'number' && p.bid === p.tricksWon;
+  let showSummary = false;
+  let lastPhase: string | undefined;
+  $: if (phase !== lastPhase) {
+    const round = state?.roundNumber;
+    if (phase !== 'round_end') showSummary = false;
+    else if (lastPhase === undefined || isCalm()) showSummary = true;
+    else {
+      later(() => (showSummary = phase === 'round_end' && state?.roundNumber === round), scaleMs(2100));
+      if ($localPlayer && made($localPlayer)) later(() => seat?.jump(), 60);
+    }
+    lastPhase = phase;
   }
 
   // ---- Round summary countdown (to the server's deal time, on this device's clock) ----
@@ -382,7 +373,7 @@
 <svelte:window bind:innerHeight={viewportH} bind:innerWidth={viewportW} on:keydown={onKeydown} on:pointerdown={onWindowPointerDown} />
 
 {#if state}
-  <div class="board" class:my-turn={isLocalTurn} bind:this={boardEl}>
+  <div class="board" class:my-turn={isLocalTurn}>
     {#key flashKey}
       {#if flashKey > 0}
         <div class="turn-flash" style="--flash-ms: {scaleMs(1000)}ms" aria-hidden="true"></div>
@@ -416,58 +407,40 @@
       </div>
     </header>
 
-    <section class="opponents" style="--n: {opponents.length}" aria-label="Other players">
-      {#each opponents as player (player.playerId)}
-        <Seat
-          {player}
-          active={(isBiddingPhase || phase === 'tricks') && !isTrickResolving && currentPlayer?.playerId === player.playerId}
-          justWon={trickWinnerId === player.playerId && !isTrickResolving}
-          trouble={bidInTrouble(state, player)}
-          showTricks={!isBiddingPhase}
-          compact={compactSeats}
-          done={isBiddingPhase ? typeof player.bid === 'number' : playedIds.has(player.playerId)}
-          emote={emotes[player.playerId] ?? null}
-          on:tally={() => (tricksFor = player.playerId)}
-        />
-      {/each}
-    </section>
-
-    <section class="table-zone">
-      {#if isBiddingLocal && $localPlayer}
-        <div class="bid-wrap" in:scale={{ start: 0.94, duration: 220, easing: backOut }}>
-          <BidModal players={players} localPlayerId={$localPlayer.playerId} forbiddenBid={getForbiddenBid(state)} on:bid={(e) => submitBid(e.detail.bid)} />
-        </div>
-      {:else}
-        <div class="felt" bind:this={tableEl}>
-          {#if trick.length}
-            <div class="trick" style="--n: {trick.length}; --card-w: {Math.min(cardW, 96)}px">
-              {#each trick as played, i (played.card.id)}
-                {@const owner = playerById(played.playerId)}
-                <div
-                  class="played"
-                  class:winning={i === winningIndex}
-                  class:losing={isTrickResolving && i !== winningIndex}
-                  class:behind={!isTrickResolving && i !== winningIndex}
-                  in:fly={{ y: played.playerId === $localPlayer?.playerId ? 80 : -80, duration: 280 }}
-                >
-                  <Card ownedCard={played} />
-                  {#if owner}
-                    <img class="owner avatar" src={getPlayerAvatarUrl(owner)} alt={nameOf(owner)} title={nameOf(owner)} />
-                  {/if}
-                </div>
-              {/each}
-            </div>
-            <p class="caption">
-              {#if isTrickResolving}
-                {@const w = trick[winningIndex]}
-                {nameOf(playerById(w.playerId))} wins with
-                <strong class:red-suit={isRedSuit(w.card.suit)}>{w.card.value}{SUIT_SYMBOL[w.card.suit]}</strong>
-              {:else if ledSuit}
-                {nameOf(playerById(trick[0].playerId))} led
-                <strong class:red-suit={isRedSuit(ledSuit)}>{SUIT_SYMBOL[ledSuit]} {ledSuit}</strong>
-              {/if}
-            </p>
-          {:else if isBiddingPhase}
+    <section class="table-zone" aria-label="The table">
+      <GameTable
+        {state}
+        others={opponents}
+        me={myArea}
+        bidding={isBiddingLocal}
+        activeId={(isBiddingPhase || phase === 'tricks') && !isTrickResolving ? (currentPlayer?.playerId ?? null) : null}
+        justWonId={trickWinnerId}
+        done={(p) => (isBiddingPhase ? typeof p.bid === 'number' : playedIds.has(p.playerId))}
+        cheering={(p) => made(p) && !!phase}
+        sayings={isBiddingLocal ? emotes : { ...bidSaid, ...emotes }}
+        cardMax={isTablet || isShortLandscape ? 112 : 96}
+        {textScale}
+        pace={gameSpeed === 'slow' ? 1.35 : gameSpeed === 'fast' ? 0.7 : 1}
+        bind:reaching
+        on:tally={(e) => (tricksFor = e.detail)}
+      >
+        <svelte:fragment slot="panel">
+          {#if isBiddingLocal && $localPlayer}
+            <BidModal players={players} localPlayerId={$localPlayer.playerId} forbiddenBid={getForbiddenBid(state)} on:bid={(e) => submitBid(e.detail.bid)} />
+          {/if}
+        </svelte:fragment>
+        <svelte:fragment slot="caption">
+          {#if isTrickResolving}
+            {@const w = trick[winningIndex]}
+            {nameOf(playerById(w.playerId))} wins with
+            <strong class:red-suit={isRedSuit(w.card.suit)}>{w.card.value}{SUIT_SYMBOL[w.card.suit]}</strong>
+          {:else if ledSuit}
+            {nameOf(playerById(trick[0].playerId))} led
+            <strong class:red-suit={isRedSuit(ledSuit)}>{SUIT_SYMBOL[ledSuit]} {ledSuit}</strong>
+          {/if}
+        </svelte:fragment>
+        <svelte:fragment slot="note">
+          {#if isBiddingPhase}
             <div class="table-note">
               <span class="big num">{totalBids(players)}<span class="of">/{TRICKS_PER_ROUND}</span></span>
               <span>tricks bid so far</span>
@@ -478,40 +451,36 @@
               <span>{TRICKS_PER_ROUND - Math.max(0, ...players.map((p) => p.hand.length))} of {TRICKS_PER_ROUND} tricks played</span>
             </div>
           {/if}
-        </div>
-      {/if}
+        </svelte:fragment>
+      </GameTable>
 
       {#if absentPlayer}
         <div class="absent-note" transition:fly={{ y: -10, duration: 200 }} role="status">
           <span>
-            {nameOf(absentPlayer)} has lost connection.
-            {#if absentSeconds !== null}Their turn plays itself in <span class="num">{absentSeconds}</span>s.{/if}
+            {nameOf(absentPlayer)} lost connection{#if absentSeconds !== null}: playing for them in <span class="num">{absentSeconds}</span>s{/if}
           </span>
-          <button class="btn btn-primary" type="button" on:click={playForAbsent}>Play for {nameOf(absentPlayer)} now</button>
+          <button class="btn btn-primary" type="button" on:click={playForAbsent}>Play now</button>
         </div>
-      {:else if announcement && !isBiddingLocal}
-        <div class="pill-note" transition:fly={{ y: -10, duration: 200 }}>{announcement}</div>
       {/if}
       {#if showTurnReminder}
-        <!-- In the layout flow (not floating) so it squeezes the table instead of covering the trick. -->
-        <div class="pill-note urgent inline" transition:fly={{ y: 10, duration: 200 }}>Still your turn: tap a card to play it</div>
+        <div class="pill-note" transition:fly={{ y: 10, duration: 200 }}>Still your turn: tap a card to play it</div>
       {/if}
     </section>
 
     {#if $localPlayer}
-      <section class="my-area" class:turn={isLocalTurnToPlay} aria-label="Your hand">
+      <section class="my-area" class:turn={isLocalTurnToPlay} class:bidding={isBiddingLocal} aria-label="Your hand" bind:this={myArea}>
         <div class="me-seat">
           <Seat
+            bind:this={seat}
             player={$localPlayer}
-            isYou
-            layout="row"
             active={isLocalTurn}
-            justWon={trickWinnerId === $localPlayer.playerId && !isTrickResolving}
+            justWon={trickWinnerId === $localPlayer.playerId}
             trouble={bidInTrouble(state, $localPlayer)}
             showTricks={!isBiddingPhase}
             done={isBiddingPhase ? typeof $localPlayer.bid === 'number' : playedIds.has($localPlayer.playerId)}
+            armOut={reaching.includes($localPlayer.playerId) ? 'right' : null}
+            cheering={made($localPlayer) && !!phase}
             emote={emotes[$localPlayer.playerId] ?? null}
-            portraitButton
             on:portrait={() => (emotePickerOpen = !emotePickerOpen)}
             on:tally={() => (tricksFor = $localPlayer?.playerId ?? null)}
           />
@@ -556,15 +525,7 @@
       </section>
     {/if}
 
-    {#if collect}
-      <div class="collect" aria-hidden="true" style="--dur: {scaleMs(800)}ms; --dx: {collect.toX - collect.fromX}px; --dy: {collect.toY - collect.fromY}px; left: {collect.fromX}px; top: {collect.fromY}px">
-        {#each Array.from({ length: collect.count }) as _, i}
-          <img src="/cards/back.svg" alt="" style="--i: {i - (collect.count - 1) / 2}" />
-        {/each}
-      </div>
-    {/if}
-
-    {#if phase === 'round_end'}
+    {#if showSummary}
       <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="round-title">
         <div class="sheet summary">
           <h2 id="round-title">Round {state.roundNumber} scores</h2>
@@ -659,7 +620,7 @@
     height: 100dvh;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
     overflow: hidden;
   }
@@ -704,18 +665,6 @@
     justify-content: flex-end;
   }
 
-  /* ---------- Opponents ---------- */
-  .opponents {
-    --seat-avatar: clamp(48px, min(12vw, 10vh), 84px);
-    display: grid;
-    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-    justify-items: center;
-    gap: 6px;
-    width: min(100%, calc(var(--n) * 150px));
-    margin: 0 auto;
-    padding: 10px 12px 0;
-  }
-
   /* ---------- Table ---------- */
   .table-zone {
     position: relative;
@@ -723,7 +672,7 @@
     grid-template-rows: minmax(0, 1fr) auto;
     justify-items: center;
     align-items: center;
-    padding: 10px 16px;
+    padding: 6px 12px 14px;
     min-height: 0;
   }
   .status {
@@ -751,79 +700,13 @@
     color: var(--ink);
     box-shadow: 0 0 0 4px rgba(143, 221, 251, 0.2), 0 8px 24px rgba(79, 195, 239, 0.35);
   }
-  .felt {
-    position: relative;
-    display: grid;
-    place-items: center;
-    align-content: center;
-    gap: 0.6rem;
-    width: min(100%, 640px);
-    height: 100%;
-    min-height: 150px;
-    max-height: 340px;
-    border-radius: 999px;
-    background: radial-gradient(closest-side, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015) 70%, transparent);
-    box-shadow: inset 0 0 0 1.5px rgba(143, 221, 251, 0.12);
+  .table-zone :global(strong.red-suit) {
+    color: #ff9aa6;
   }
-  .bid-wrap {
-    width: 100%;
-    max-height: 100%;
-    display: grid;
-    place-items: center;
-    align-self: center;
-    /* On short screens the panel scrolls rather than spilling over the seats and hand. */
-    overflow-y: auto;
-  }
-  .trick {
-    display: flex;
-    justify-content: center;
-    padding-bottom: 14px;
-  }
-  .played {
-    position: relative;
-    margin-left: calc(var(--card-w) * -0.28);
-    transition: transform 240ms var(--ease-out), filter 240ms;
-  }
-  .played:first-child {
-    margin-left: 0;
-  }
-  .played.winning {
-    z-index: 5;
-    transform: translateY(-10px);
-  }
-  .played.winning :global(.card) {
-    box-shadow:
-      0 0 0 3px #ffd36b,
-      0 12px 24px rgba(3, 14, 24, 0.5);
-  }
-  .played.losing {
-    filter: brightness(0.6) saturate(0.7);
-  }
-  /* Mid-trick, cards that aren't currently winning are dimmed a touch (less than once it's decided). */
-  .played.behind {
-    filter: brightness(0.86) saturate(0.85);
-  }
-  .owner {
-    position: absolute;
-    left: 50%;
-    bottom: -12px;
-    width: 28px;
-    height: 28px;
-    transform: translateX(-50%);
-    border-width: 2px;
-  }
-  .caption {
-    margin: 0;
-    color: var(--on-felt-muted);
-    font-size: 0.95rem;
-  }
-  .caption strong {
-    color: var(--on-felt);
+  .table-zone strong {
+    color: #fff;
     font-family: var(--font-display);
     font-size: 1.15em;
-  }
-  .caption strong.red-suit {
-    color: #ff8191;
   }
   .table-note {
     display: flex;
@@ -851,47 +734,37 @@
     font-size: 1.35em;
   }
   .pill-note {
-    position: absolute;
-    top: 8px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 20;
+    margin-top: 6px;
     padding: 0.45rem 1rem;
     border-radius: 999px;
-    background: var(--paper);
+    background: var(--ice);
     color: var(--ink);
     font-weight: 600;
-    white-space: nowrap;
+    text-align: center;
     box-shadow: var(--shadow-chip);
   }
-  .pill-note.urgent {
-    background: var(--ice);
-  }
-  .pill-note.inline {
-    position: static;
-    transform: none;
-    margin-top: 6px;
-  }
+  /* In the layout, not floating, so it never covers anyone or the cards. */
   .absent-note {
-    position: absolute;
-    top: 8px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 25;
-    display: grid;
-    justify-items: center;
-    gap: 0.5rem;
-    width: min(92%, 380px);
-    padding: 0.8rem 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 6px;
+    padding: 0.35rem 0.4rem 0.35rem 0.8rem;
     border-radius: var(--radius-md);
     background: var(--paper);
     color: var(--ink);
-    text-align: center;
+    font-size: 0.95rem;
+    line-height: 1.25;
     box-shadow: var(--shadow-sheet);
   }
   .absent-note .btn {
-    min-height: 42px;
-    font-size: 1.1rem;
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 0 0.9rem;
+    font-size: 1.05rem;
   }
 
   /* ---------- Your seat + hand ---------- */
@@ -1044,38 +917,6 @@
     white-space: nowrap;
   }
 
-  /* ---------- Trick sweep ---------- */
-  .collect {
-    position: fixed;
-    z-index: 50;
-    width: 0;
-    height: 0;
-    pointer-events: none;
-    animation: sweep var(--dur) cubic-bezier(0.5, 0, 0.3, 1) forwards;
-  }
-  .collect img {
-    position: absolute;
-    width: 52px;
-    left: -26px;
-    top: -36px;
-    border-radius: 4px;
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
-    transform: translateX(calc(var(--i) * 3px)) rotate(calc(var(--i) * 4deg));
-  }
-  @keyframes sweep {
-    0% {
-      transform: translate(0, 0) scale(1);
-      opacity: 1;
-    }
-    85% {
-      opacity: 1;
-    }
-    100% {
-      transform: translate(var(--dx), var(--dy)) scale(0.4);
-      opacity: 0;
-    }
-  }
-
   /* ---------- Turn flash ---------- */
   .turn-flash {
     position: fixed;
@@ -1210,28 +1051,10 @@
       font-size: 1.7rem;
       padding: 0.5rem 1.4rem;
     }
-    .opponents {
-      --seat-avatar: clamp(84px, 10vh, 112px);
-      --seat-name: 1.45rem;
-      --seat-tally: 1.35rem;
-      width: min(100%, calc(var(--n) * 200px));
-      padding-top: 18px;
-    }
     .my-area {
       --seat-avatar: 80px;
       --seat-name: 1.45rem;
       --seat-tally: 1.35rem;
-    }
-    .caption {
-      font-size: 1.15rem;
-    }
-    .felt {
-      max-height: 440px;
-    }
-    .owner {
-      width: 36px;
-      height: 36px;
-      bottom: -16px;
     }
   }
 
@@ -1252,12 +1075,11 @@
       right: auto;
       margin: 0;
     }
-    .me-seat :global(.seat.row) {
+    .me-seat :global(.seat) {
       flex-direction: column;
-      text-align: center;
-      gap: 0.35rem;
+      gap: 0.2rem;
     }
-    .me-seat :global(.seat.row .meta) {
+    .me-seat :global(.meta) {
       align-items: center;
     }
     .hand {
@@ -1266,26 +1088,6 @@
       width: 100%;
     }
   }
-  /* Landscape tablets under 800px tall (e.g. 16:10 Android): opponents' details beside their avatar to save height. */
-  @media (orientation: landscape) and (min-width: 700px) and (min-height: 521px) and (max-height: 799px) {
-    .opponents {
-      --seat-avatar: 52px;
-      width: min(100%, calc(var(--n) * 260px));
-      padding-top: 4px;
-    }
-    .opponents :global(.seat) {
-      flex-direction: row;
-      gap: 0.6rem;
-      text-align: left;
-    }
-    .opponents :global(.seat .meta) {
-      align-items: flex-start;
-    }
-    .table-zone {
-      padding: 6px 16px;
-    }
-  }
-
   /* ---------- Small / landscape phones ---------- */
   @media (max-width: 520px) {
     .topbar {
@@ -1305,40 +1107,40 @@
       padding: 0.35rem 0.8rem;
       font-size: 1.05rem;
     }
-    .opponents {
-      padding-top: 6px;
-    }
-    .opponents :global(.seat) {
-      --seat-name: 0.95rem;
+  }
+  /* Small phones: the bid panel needs the space more than your own picture does. */
+  @media (max-width: 520px) and (max-height: 800px) {
+    .my-area.bidding .me-seat {
+      display: none;
     }
   }
   @media (max-height: 520px) and (orientation: landscape) {
     .board {
       grid-template-columns: 1fr auto;
-      grid-template-rows: auto auto minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
     }
-    .topbar,
-    .opponents {
+    .topbar {
       grid-column: 1 / -1;
-    }
-    .opponents {
-      --seat-avatar: 40px;
-      padding-top: 0;
-    }
-    .opponents :global(.seat) {
-      flex-direction: row;
-      gap: 0.4rem;
     }
     .table-zone {
       padding: 4px 12px;
     }
-    .felt {
-      max-height: 200px;
-    }
     .my-area {
       background: none;
       align-content: end;
-      width: min(52vw, 460px);
+      width: min(46vw, 460px);
+    }
+    .round-target {
+      display: none;
+    }
+    .watch-panel {
+      align-content: center;
+      width: 32vw;
+      background: none;
+    }
+    .absent-note {
+      padding: 0.2rem 0.25rem 0.2rem 0.6rem;
+      font-size: 0.8rem;
     }
   }
 </style>

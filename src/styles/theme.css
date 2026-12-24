@@ -28,6 +28,13 @@
   src: url('/fonts/figtree-variable.woff2') format('woff2'), url('/fonts/figtree-variable.woff') format('woff');
 }
 
+/* How wide each character at the game table is: a real length, so changing it can be animated. */
+@property --person {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 60px;
+}
+
 :root {
   --ink: #0e2235;
   --ink-soft: #3c5470;
