@@ -17,7 +17,7 @@
   import Icon from './ui/Icon.svelte';
 
   export let players: SheetPlayer[];
-  export let stage: 'setup' | 'draw' | 'bidding' | 'playing' | 'marking' | 'won';
+  export let stage: 'setup' | 'draw' | 'bidding' | 'playing' | 'marking' | 'result' | 'won';
   /** Hands finished so far. */
   export let hand = 0;
   export let scores: number[] | null = null;
@@ -25,15 +25,16 @@
   export let dealer: number | null = null;
   /** The seat being asked for a bid (or picked up, while setting up). */
   export let active: number | null = null;
-  /** Who got their bid, while results are being entered. */
+  /** Who got their bid, while results are being entered and once they're in. */
   export let marking: boolean[] | null = null;
   /** Who got their bid in the hand before this one. */
   export let lastMade: boolean[] | null = null;
-  export let winner: number | null = null;
+  /** More than one if they tied. */
+  export let winners: number[] = [];
   /** What tapping a seat does, for screen readers. */
   export let action: ((seat: number) => string) | null = null;
 
-  const dispatch = createEventDispatcher<{ seat: number }>();
+  const dispatch = createEventDispatcher<{ seat: number; arrange: { from: number; to: number } }>();
   const calm = isCalm();
   const entrance = stage === 'setup';
   let table: CharacterTable;
@@ -53,6 +54,7 @@
     return parts.join(', ') + (action ? `. ${action(seat)}` : '');
   }
   function tap(seat: number) {
+    if (stage === 'setup') return table.jump(players[seat].key, 0.35);
     if (marking && !marking[seat]) table.jump(players[seat].key);
     dispatch('seat', seat);
   }
@@ -128,11 +130,6 @@
     if (justSaved && lastMade) celebrate(lastMade);
     if (now === 'bidding' && bids.every((b) => b === null)) later(() => dealer !== null && deal(dealer), justSaved ? 1000 : 250);
     else if (now === 'marking' && before?.stage === 'playing') sweep();
-    else if (now === 'won') later(party, justSaved ? 1200 : 300);
-  }
-  function party() {
-    if (winner !== null) table.jump(players[winner].key);
-    later(party, 1500);
   }
   let ready = false;
   onMount(() => void (ready = true));
@@ -147,12 +144,16 @@
     {entrance}
     compact={stage === 'setup' || stage === 'won'}
     active={stage === 'won' ? null : active}
+    arranging={stage === 'setup' && players.length > 1}
+    on:arrange
     deck={false}
     reaching={players.findIndex((p) => p.key === reaching)}
     tappable={() => !!action}
     label={(seat) => (players[seat], scores, bids, marking, dealer, action, describe(seat))}
-    pressed={(seat) => marking?.[seat]}
-    cheering={(seat) => !!marking?.[seat] || plusOnes.includes(seat) || (stage === 'won' && seat === winner)}
+    pressed={(seat) => (stage === 'marking' ? marking?.[seat] : undefined)}
+    cheering={(seat) => !!marking?.[seat] || plusOnes.includes(seat)}
+    dancing={(seat) => stage === 'won' && winners.includes(seat)}
+    crowned={(seat) => stage === 'won' && winners.includes(seat)}
     dimmed={(seat) => !!marking && marking.includes(true) && !marking[seat]}
     on:tap={(e) => tap(e.detail)}
   >
@@ -174,7 +175,6 @@
         {#key bids[i]}<span class="bid num">{bids[i]}</span>{/key}
       {/if}
       {#if marking?.[i]}<span class="mark"><Icon name="check" size={20} /></span>{/if}
-      {#if stage === 'won' && i === winner}<span class="crown"><Icon name="crown" /></span>{/if}
       {#if plusOnes.includes(i)}<span class="plus num" out:fade={{ duration: 150 }}>+1</span>{/if}
     </svelte:fragment>
   </CharacterTable>
@@ -252,19 +252,6 @@
     background: var(--made);
     color: white;
     animation: pop 260ms var(--ease-out);
-  }
-  .crown {
-    position: absolute;
-    left: 50%;
-    top: calc(var(--w) * -0.32);
-    color: #ffd36b;
-    transform: translateX(-50%) rotate(-6deg);
-    filter: drop-shadow(0 2px 4px rgba(3, 14, 24, 0.6));
-  }
-  .crown :global(svg) {
-    display: block;
-    width: calc(var(--w) * 0.4);
-    height: calc(var(--w) * 0.4);
   }
   .plus {
     position: absolute;

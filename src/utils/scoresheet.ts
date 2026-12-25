@@ -23,6 +23,8 @@ export type Sheet = {
   marking: boolean[] | null;
   /** Stopped early: whoever was in front wins. */
   ended?: boolean;
+  /** When everyone had bid, so nobody scores the hand by accident a moment later. */
+  playingSince?: number;
 };
 
 /** The most points a game can be played to (the stats don't take more). */
@@ -34,8 +36,25 @@ export const emptySheet = (): Sheet => ({ id: '', players: [], target: 5, firstD
 export function startSheet(sheet: Sheet, draw: number, id = ''): Sheet {
   const n = sheet.players.length;
   const firstDealer = Math.min(n - 1, Math.floor(draw * n));
-  return { ...sheet, id, firstDealer, rounds: [], bids: sheet.players.map(() => null), marking: null, ended: false };
+  return { ...sheet, id, firstDealer, rounds: [], bids: sheet.players.map(() => null), marking: null, ended: false, playingSince: undefined };
 }
+
+/** Moves someone to another seat, going the short way round the table: only the people they pass move up. */
+export function moveSeat<T>(seats: T[], from: number, to: number): T[] {
+  const n = seats.length;
+  const next = [...seats];
+  const ahead = (to - from + n) % n;
+  const way = ahead <= n - ahead ? 1 : -1;
+  for (let at = from; at !== to; ) {
+    const beside = (at + way + n) % n;
+    [next[at], next[beside]] = [next[beside], next[at]];
+    at = beside;
+  }
+  return next;
+}
+
+/** A hand takes at least this long to play. */
+export const SHORTEST_HAND_MS = 60_000;
 
 /** This hand's dealer: one seat further clockwise after every hand. */
 export function dealerOf(sheet: Sheet, round = sheet.rounds.length): number {
@@ -82,7 +101,8 @@ export function saveRound(sheet: Sheet): Sheet {
     ...sheet,
     rounds: [...sheet.rounds, { bids: sheet.bids as number[], made: sheet.marking }],
     bids: sheet.players.map(() => null),
-    marking: null
+    marking: null,
+    playingSince: undefined
   };
 }
 

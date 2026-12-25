@@ -1,20 +1,14 @@
 // What's kept on the device so an offline game can be carried on later.
 import { FAMILY_ROOM_ID, practiceRoomId } from '../../shared/players.ts';
 import type { BotDifficulty, GameSpeed, GameState } from '../../shared/types.ts';
-import { LEVELS, difficultyOf } from '../../shared/ladder.ts';
 import type { RoundLogEntry } from '../../server/bot/index.ts';
 import type { SeatTally } from '../../server/stats.ts';
 
 /** This device's id at the offline table: there's only ever one person. */
 export const ME = 'offline';
 
-/** What someone picks before playing alone. `level`: it's a game on the ladder, which decides the rest. `run`: it's The Run. */
-export type SoloSetup = { computers: number; difficulty: BotDifficulty; winningScore: number; gameSpeed: GameSpeed; level?: number; run?: boolean };
-
-export function setupForLevel(level: number, gameSpeed: GameSpeed): SoloSetup {
-  const { computers, winningScore } = LEVELS[level - 1];
-  return { computers: computers.length, difficulty: difficultyOf(LEVELS[level - 1]), winningScore, gameSpeed, level };
-}
+/** What someone picks before playing alone. `run`: it's The Run, which decides the rest. */
+export type SoloSetup = { computers: number; difficulty: BotDifficulty; winningScore: number; gameSpeed: GameSpeed; run?: boolean };
 
 export const setupForRun = (gameSpeed: GameSpeed): SoloSetup => ({ computers: 3, difficulty: 'medium', winningScore: 5, gameSpeed, run: true });
 

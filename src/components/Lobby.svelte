@@ -305,7 +305,7 @@
 
   {#if $gameState}
     <div class="controls" class:hidden={seatsHidden}>
-      <button class="btn btn-ghost" type="button" disabled={introPlaying || $connecting} on:click={() => (settingsOpen = true)}>
+      <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (settingsOpen = true)}>
         <Icon name="settings" size={20} /> Settings
       </button>
       <button class="btn btn-ghost" type="button" disabled={introPlaying} on:click={() => (statsOpen = true)}>
@@ -336,7 +336,7 @@
 
   {#if countdown}
     <div class="countdown" role="dialog" aria-modal="true" aria-labelledby="countdown-title">
-      <p class="countdown-label" id="countdown-title">{$gameState?.run ? 'The Run' : $gameState?.ladder ? `Level ${$gameState.ladder.level}` : 'Dealing in'}</p>
+      <p class="countdown-label" id="countdown-title">{$gameState?.run ? 'The Run' : 'Dealing in'}</p>
       {#key countdownLeft}
         <div class="countdown-number num" aria-live="assertive">{countdownLeft}</div>
       {/key}

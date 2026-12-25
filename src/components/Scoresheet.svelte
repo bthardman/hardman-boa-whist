@@ -3,12 +3,13 @@
   // bids and tick who got them, hand after hand. Runs entirely on this device (no game server) and
   // is saved after every tap, so it survives a refresh or a locked phone.
   import { onDestroy } from 'svelte';
+  import { fly } from 'svelte/transition';
   import { MAX_PLAYERS } from '../../shared/types';
   import { MAX_GUEST_NAME_LENGTH, cleanGuestName } from '../../shared/players';
   import { v4 as uuidv4 } from 'uuid';
   import { isFamilyFace, profileKey } from '../../shared/players';
   import { familyFaces, getPlayerName } from '../avatarData';
-  import { pictureForKey } from '../avatarUtils';
+  import { headForKey, pictureForKey } from '../avatarUtils';
   import { profiles } from '../utils/profiles';
   import { holdLocalGame, localGameStatus, saveLocalGame } from '../utils/localGames';
   import { backToTable } from '../utils/pages';
@@ -16,6 +17,8 @@
   import {
     dealerOf,
     emptySheet,
+    moveSeat,
+    SHORTEST_HAND_MS,
     endSheet,
     flipResult,
     forbiddenFor,
@@ -44,6 +47,8 @@
   import SettingsSheet from './SettingsSheet.svelte';
   import StatsSheet from './StatsSheet.svelte';
   import LeaveSheet from './ui/LeaveSheet.svelte';
+  import ShareButton from './ui/ShareButton.svelte';
+  import SlideButton from './ui/SlideButton.svelte';
   import Icon from './ui/Icon.svelte';
 
   const STORAGE_KEY = 'boa_whist_scoresheet';
@@ -52,17 +57,24 @@
   function load(): { sheet: Sheet; past: Sheet[] } {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-      if (isSheet(saved?.sheet)) return { sheet: saved.sheet, past: (saved.past ?? []).filter(isSheet) };
+      if (isSheet(saved?.sheet)) {
+        // Only a game that's part-way through waits here. Otherwise everyone's picked afresh.
+        if (saved.sheet.firstDealer !== null && !isOver(saved.sheet)) return { sheet: saved.sheet, past: (saved.past ?? []).filter(isSheet) };
+        return { sheet: { ...emptySheet(), target: saved.sheet.target }, past: [] };
+      }
     } catch {
       /* nothing saved, or storage blocked: start afresh */
     }
     return { sheet: emptySheet(), past: [] };
   }
   let { sheet, past } = load();
-  $: try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ sheet, past }));
-  } catch {
-    /* storage blocked: it just won't survive a refresh */
+  $: keep(sheet, past);
+  function keep(sheet: Sheet, past: Sheet[]) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ sheet, past }));
+    } catch {
+      /* storage blocked: it just won't survive a refresh */
+    }
   }
 
   /** Moves on one step, remembering the last one for Undo. */
@@ -70,19 +82,23 @@
     past = [...past, sheet].slice(-MAX_UNDO);
     sheet = next;
     editing = null;
+    showingResult = false;
   }
   function undo() {
     if (!past.length) return;
     sheet = past[past.length - 1];
     past = past.slice(0, -1);
     editing = null;
+    showingResult = false;
   }
 
   // ---------------------------------------------------------------------------
   // Where we are
   // ---------------------------------------------------------------------------
-  /** A seat picked out by tapping: to change its bid, or to swap seats while setting up. */
+  /** A seat picked out by tapping, to change its bid. */
   let editing: number | null = null;
+  /** The hand's just been scored: a moment to see who got it before the next one. */
+  let showingResult = false;
   /** Everyone round the table (to start with), or the paper-style sheet. Remembered on this device. */
   const VIEW_KEY = 'boa_whist_scoresheet_main';
   let paper = false;
@@ -103,10 +119,10 @@
 
   // Leaving: a game that's part-way through can wait here, or be ended and saved.
   let leaving = false;
-  let confirmingRestart = false;
+  let confirmingReset = false;
   function leave() {
     if (settingUp || over) return backToTable();
-    confirmingRestart = false;
+    confirmingReset = false;
     leaving = true;
   }
   function endAndSave() {
@@ -114,14 +130,15 @@
     step(endSheet(sheet));
     soundEffects.playGameEnd();
   }
-  function startAgain() {
-    if (!confirmingRestart) return void (confirmingRestart = true);
-    leaving = false;
-    newTable();
+  function resetAndExit() {
+    if (!confirmingReset) return void (confirmingReset = true);
+    keep({ ...emptySheet(), target: sheet.target }, []);
+    backToTable();
   }
   const listNames = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
   $: leaders = leadersOf(sheet).map((seat) => sheet.players[seat].name);
   $: topScore = Math.max(0, ...scores);
+  $: gotNames = sheet.players.filter((_, seat) => lastRound?.made[seat]).map((p) => p.name);
 
   // Settings: the points to win can go up or down, but never low enough to finish the game.
   let settingsOpen = false;
@@ -139,6 +156,7 @@
   $: settingUp = sheet.firstDealer === null;
   $: scores = scoresOf(sheet);
   $: winner = settingUp ? null : winnerOf(sheet);
+  $: lastRound = sheet.rounds[sheet.rounds.length - 1];
   $: over = !settingUp && isOver(sheet);
   $: dealer = settingUp ? null : dealerOf(sheet);
   $: bidding = editing ?? nextBidder(sheet);
@@ -146,35 +164,46 @@
   $: [bidsLabel, overUnder] = bidBalanceText(totalOf(sheet.bids)).split(' · ');
   $: gotIt = sheet.marking?.filter(Boolean).length ?? 0;
   $: adds = !sheet.marking || resultPossible(sheet.bids as number[], sheet.marking);
-  let stage: 'setup' | 'draw' | 'bidding' | 'playing' | 'marking' | 'won';
+  let stage: 'setup' | 'draw' | 'bidding' | 'playing' | 'marking' | 'result' | 'won';
   $: stage = settingUp
     ? 'setup'
     : drawing !== null
       ? 'draw'
       : over
         ? 'won'
-        : sheet.marking
-          ? 'marking'
-          : bidding !== null
-            ? 'bidding'
-            : 'playing';
+        : showingResult
+          ? 'result'
+          : sheet.marking
+            ? 'marking'
+            : bidding !== null
+              ? 'bidding'
+              : 'playing';
   $: seatAction = {
-    setup: () => (editing === null ? 'Pick up to swap seats' : 'Swap here'),
+    setup: () => 'Drag to another seat, or use the arrow keys',
     draw: null,
+    result: null,
     won: null,
     marking: () => 'Change',
     bidding: () => 'Set this bid',
     playing: () => 'Change this bid'
   }[stage];
 
+  // Two quick taps on one button mustn't press the next one, which is in the same place.
+  let changedAt = 0;
+  $: stage, bidding, (changedAt = Date.now());
+  const tooSoon = (ms = 500) => Date.now() - changedAt < ms;
+
+  // Nobody plays a whole hand in a few seconds, so to begin with it takes a slide to score it, not a tap.
+  let clock = Date.now();
+  const clockTimer = setInterval(() => (clock = Date.now()), 1000);
+  onDestroy(() => clearInterval(clockTimer));
+  $: playedFor = Math.max(clock, changedAt) - (sheet.playingSince ?? 0);
+  $: justDealt = playedFor >= 0 && playedFor < SHORTEST_HAND_MS;
+
   function tapSeat(seat: number) {
+    if (stage === 'result' || stage === 'setup') return;
     if (stage === 'marking' && sheet.marking) {
       sheet = { ...sheet, marking: sheet.marking.map((m, i) => (i === seat ? !m : m)) };
-    } else if (stage === 'setup' && editing !== null && editing !== seat) {
-      const players = [...sheet.players];
-      [players[editing], players[seat]] = [players[seat], players[editing]];
-      sheet = { ...sheet, players };
-      editing = null;
     } else {
       editing = editing === seat ? null : seat;
     }
@@ -261,34 +290,51 @@
   // Each hand
   // ---------------------------------------------------------------------------
   function bid(value: number) {
-    if (bidding === null || dealer === null) return;
+    if (bidding === null || dealer === null || tooSoon(250)) return;
     const seat = bidding;
     const dealerHadBid = sheet.bids[dealer] !== null;
-    step(setBid(sheet, seat, value));
+    const next = setBid(sheet, seat, value);
+    const allIn = next.bids.every((b) => b !== null);
+    step({ ...next, playingSince: allIn ? (sheet.playingSince ?? Date.now()) : undefined });
     soundEffects.playBidReceived();
     if (seat !== dealer && dealerHadBid && sheet.bids[dealer] === null) {
       showToast(`That makes ${TRICKS_PER_ROUND}, so ${sheet.players[dealer].name} has to bid again.`);
     }
   }
   function finishHand() {
+    if (tooSoon()) return;
     step({ ...sheet, marking: sheet.players.map(() => false) });
   }
   function saveHand() {
+    if (tooSoon()) return;
     step(saveRound(sheet));
-    if (isOver(sheet)) soundEffects.playGameEnd();
-    else soundEffects.playHandWin();
+    if (isOver(sheet)) return soundEffects.playGameEnd();
+    showingResult = true;
+    if (lastOf(sheet).made.includes(true)) soundEffects.playHandWin();
+    else soundEffects.playHandLose();
+  }
+  const lastOf = (s: Sheet) => s.rounds[s.rounds.length - 1];
+  /** Puts right an earlier hand, without moving on from wherever we are. */
+  function correct(round: number, seat: number) {
+    const showing = showingResult;
+    step(flipResult(sheet, round, seat));
+    showingResult = showing;
+  }
+  function nextHand() {
+    if (!tooSoon()) showingResult = false;
   }
   function newTable() {
     step({ ...emptySheet(), target: sheet.target, players: sheet.players });
   }
 
-  $: setupHint =
-    editing !== null && sheet.players[editing]
-      ? `Tap who ${sheet.players[editing].name} swaps places with`
-      : sheet.players.length < 2
-        ? 'Tap yourself, then everyone clockwise'
-        : 'Clockwise from you. Tap two to swap them.';
+  $: setupHint = sheet.players.length < 2 ? 'Tap yourself, then everyone clockwise' : 'Clockwise from you. Drag people to move them.';
 
+  $: finalCard = {
+    title: winner !== null ? `${sheet.players[winner].name} wins!` : `${listNames(leaders)} tie!`,
+    subtitle: `First to ${sheet.target} · ${sheet.rounds.length} ${sheet.rounds.length === 1 ? 'hand' : 'hands'}`,
+    heroes: leadersOf(sheet).map((seat) => headForKey(sheet.players[seat].key, sheet.players[seat].name, $profiles)),
+    rows: standings.map((s) => ({ picture: pictureForKey(s.key, s.name, $profiles), name: s.name, value: String(s.score), first: s.score === topScore }))
+  };
   $: standings = sheet.players.map((p, seat) => ({ ...p, seat, score: scores[seat] })).sort((a, b) => b.score - a.score);
 </script>
 
@@ -296,8 +342,8 @@
   <header class="top">
     <button class="icon-btn" type="button" aria-label={settingUp || over ? 'Back to the menu' : 'Leave or end the game'} on:click={leave}><Icon name="close" /></button>
     <div class="title">
-      <h1>{settingUp ? 'Scoresheet' : over ? 'Final scores' : `Hand ${sheet.rounds.length + 1}`}</h1>
-      <p role={settingUp ? 'status' : undefined}>{settingUp ? setupHint : `First to ${sheet.target}${dealer !== null && drawing === null && !over ? ` · ${sheet.players[dealer].name} deals` : ''}`}</p>
+      <h1>{settingUp ? 'Scoresheet' : over ? 'Final scores' : stage === 'result' ? `Hand ${sheet.rounds.length} finished` : `Hand ${sheet.rounds.length + 1}${stage === 'marking' ? ' finished' : ''}`}</h1>
+      <p role={settingUp ? 'status' : undefined}>{settingUp ? setupHint : `First to ${sheet.target}${dealer !== null && drawing === null && !over ? ` · ${sheet.players[dealer].name} deals${stage === 'result' ? ' next' : ''}` : ''}`}</p>
     </div>
     {#if !settingUp}
       <button class="icon-btn" type="button" aria-label="Undo" disabled={!past.length || drawing !== null} on:click={undo}><Icon name="undo" /></button>
@@ -314,23 +360,24 @@
         {sheet}
         active={stage === 'bidding' ? bidding : null}
         on:seat={(e) => tapSeat(e.detail)}
-        on:flip={(e) => step(flipResult(sheet, e.detail.round, e.detail.seat))}
+        on:flip={(e) => correct(e.detail.round, e.detail.seat)}
         on:end={leave}
       />
     {:else}
     <ScoringTable
       {stage}
       hand={sheet.rounds.length}
-      {winner}
-      lastMade={sheet.rounds[sheet.rounds.length - 1]?.made ?? null}
+      winners={over ? leadersOf(sheet) : []}
+      lastMade={lastRound?.made ?? null}
       players={sheet.players}
       scores={settingUp || stage === 'draw' ? null : scores}
-      bids={sheet.bids}
+      bids={stage === 'result' ? lastRound.bids : sheet.bids}
       dealer={stage === 'draw' || stage === 'won' ? (drawn ? dealer : null) : dealer}
-      active={drawing ?? (stage === 'won' || stage === 'marking' ? null : settingUp ? editing : bidding)}
-      marking={sheet.marking}
+      active={drawing ?? (stage === 'bidding' || stage === 'playing' ? bidding : null)}
+      marking={stage === 'result' ? lastRound.made : sheet.marking}
       action={seatAction}
       on:seat={(e) => tapSeat(e.detail)}
+      on:arrange={(e) => (sheet = { ...sheet, players: moveSeat(sheet.players, e.detail.from, e.detail.to) })}
     >
       {#if settingUp && !sheet.players.length}
         <p class="mid">Nobody's sat down yet</p>
@@ -394,8 +441,13 @@
     {:else if stage === 'bidding' && bidding !== null}
       {@const forbidden = forbiddenFor(sheet, bidding)}
       <div class="paper">
-        <h2>What does {sheet.players[bidding].name} bid?</h2>
-        <BidSelector forbidden={forbidden === null ? [] : [forbidden]} on:bid={(e) => bid(e.detail.bid)} />
+        <!-- New for each person, so nothing's left looking chosen from the one before. -->
+        {#key bidding}
+          <div class="asking" in:fly={{ x: 28, duration: 200 }}>
+            <h2>What does {sheet.players[bidding].name} bid?</h2>
+            <BidSelector forbidden={forbidden === null ? [] : [forbidden]} on:bid={(e) => bid(e.detail.bid)} />
+          </div>
+        {/key}
         <p class="note">
           {#if forbidden !== null}
             Bidding last, so not {forbidden}: that would make the total {TRICKS_PER_ROUND}.
@@ -406,13 +458,23 @@
       </div>
     {:else if stage === 'playing'}
       <p class="prompt">{bidsLabel}{overUnder ? `, ${overUnder}` : ''}. Play the hand!</p>
-      <button class="btn btn-primary btn-block" type="button" on:click={finishHand}>Score the hand</button>
+      {#if justDealt}
+        <SlideButton label="Slide to score the hand" on:done={finishHand} />
+      {:else}
+        <button class="btn btn-primary btn-block" type="button" on:click={finishHand}>Score the hand</button>
+      {/if}
     {:else if stage === 'marking'}
       <p class="prompt">Tap everyone who <strong>got their bid</strong></p>
       {#if !adds}<p class="warn" role="status">Is that right? It doesn't add up to {TRICKS_PER_ROUND} tricks.</p>{/if}
       <button class="btn btn-primary btn-block" type="button" on:click={saveHand}>
         {gotIt === 0 ? 'Nobody got it: save' : `Save: ${gotIt} got ${gotIt === 1 ? 'their bid' : 'their bids'}`}
       </button>
+    {:else if stage === 'result'}
+      <div class="paper finished">
+        <h2>{gotNames.length === 0 ? 'Nobody got it!' : gotNames.length === sheet.players.length ? 'Everyone got it!' : `${listNames(gotNames)} got it!`}</h2>
+        <p class="note">{topScore ? `${listNames(leaders)} ${leaders.length > 1 ? 'lead' : 'leads'} with ${topScore} of ${sheet.target}.` : 'No points yet.'}</p>
+      </div>
+      <button class="btn btn-primary btn-block" type="button" on:click={nextHand}>Next hand</button>
     {:else if over}
       <div class="paper">
         <h2 class="wins"><Icon name="trophy" size={26} /> {winner !== null ? `${sheet.players[winner].name} wins!` : `${listNames(leaders)} tie!`}</h2>
@@ -423,11 +485,13 @@
         </ol>
       </div>
       <p class="hint" role="status">
-        {SAVE_TEXT[$localGameStatus]} <button type="button" class="link" on:click={() => (statsOpen = true)}>See everyone's stats</button>
+        {SAVE_TEXT[$localGameStatus]}
       </p>
       <div class="pair">
         <button class="btn btn-primary" type="button" on:click={start}>Play again</button>
         <button class="btn btn-ghost" type="button" on:click={newTable}>Change players</button>
+        <ShareButton card={finalCard} />
+        <button class="btn btn-ghost" type="button" on:click={() => (statsOpen = true)}>Stats</button>
       </div>
     {/if}
   </section>
@@ -445,7 +509,7 @@
     </p>
     <button class="btn btn-ghost btn-block" type="button" on:click={backToTable}>Exit to the menu</button>
     <p>The game stays here, so you can carry on later.</p>
-    <button class="btn btn-danger btn-block" type="button" on:click={startAgain}>{confirmingRestart ? 'Tap again to throw it away' : 'Start again without saving'}</button>
+    <button class="btn btn-danger btn-block" type="button" on:click={resetAndExit}>{confirmingReset ? 'Tap again to throw it away' : 'Reset and exit without saving'}</button>
   </LeaveSheet>
 {/if}
 
@@ -476,6 +540,33 @@
     gap: 0.6rem;
     padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
     overflow: hidden;
+  }
+  /* The hand's over: the whole screen warms up, so it's plain it isn't being played any more. */
+  .sheet-page::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(100% 80% at 50% 42%, #a8641f, #6b3a1c 55%, #35202a);
+    opacity: 0;
+    transition: opacity 500ms;
+    pointer-events: none;
+  }
+  .marking::before,
+  .result::before {
+    opacity: 1;
+  }
+  .finished {
+    animation: finished 420ms var(--ease-out);
+  }
+  @keyframes finished {
+    from {
+      opacity: 0;
+      transform: scale(0.8);
+    }
+    60% {
+      transform: scale(1.04);
+    }
   }
   .top {
     display: flex;
@@ -816,7 +907,7 @@
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
-  .pair .btn {
+  .pair :global(.btn) {
     padding: 0 0.4rem;
     font-size: 1.15rem;
     white-space: nowrap;
@@ -890,6 +981,12 @@
     }
     .won .panel {
       gap: 0.25rem;
+    }
+    .pair {
+      gap: 6px;
+    }
+    .pair :global(.btn) {
+      min-height: 42px;
     }
     .extras {
       gap: 4px 10px;

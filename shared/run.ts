@@ -11,10 +11,10 @@ export const BOSS_EVERY = 5;
 const FIRST_CHARM_AFTER = 2;
 
 const STAGES: BotSkill[][] = [
-  ['beginner', 'easy', 'easy'],
-  ['steady', 'steady', 'steady'],
-  ['medium', 'medium', 'medium'],
-  ['sharp', 'sharp', 'hard'],
+  ['steady', 'medium', 'medium'],
+  ['medium', 'medium', 'sharp'],
+  ['sharp', 'sharp', 'sharp'],
+  ['sharp', 'hard', 'hard'],
   ['hard', 'hard', 'hard']
 ];
 /** How good the three computers are for a hand. */
@@ -60,8 +60,8 @@ export type HandResult = {
   bid: number;
   won: number;
   made: boolean;
-  /** A charm that rescued it. */
-  savedBy?: 'wiggle' | 'shield';
+  /** What rescued it: a charm, or nobody else making their bid either. */
+  savedBy?: 'wiggle' | 'shield' | 'nobody';
   boss?: BossId;
   /** Lives before and after. */
   before: number;
@@ -119,19 +119,25 @@ export function startHand(run: Run, hand: number, rand: Rand = Math.random): voi
 
 export const readyCharm = (run: Run, id: CharmId): HeldCharm | undefined => run.charms.find((c) => c.id === id && !c.used);
 
-/** The hand is over: lives, charms that work by themselves, and what's on offer next. */
-export function finishHand(run: Run, hand: number, bid: number, won: number, rand: Rand = Math.random): HandResult {
+/**
+ * The hand is over: lives, charms that work by themselves, and what's on offer next. `othersMade`: did
+ * any of the computers make their bid? If nobody did, it doesn't cost a life (or use up a charm).
+ */
+export function finishHand(run: Run, hand: number, bid: number, won: number, othersMade: boolean, rand: Rand = Math.random): HandResult {
   const out = Math.abs(bid - won);
   const before = run.lives;
   let made = out === 0;
   let savedBy: HandResult['savedBy'];
-  const wiggle = out === 1 ? readyCharm(run, 'wiggle') : undefined;
-  const shield = out > 0 && !wiggle && run.boss ? readyCharm(run, 'shield') : undefined;
+  const nobody = out > 0 && !othersMade;
+  // On a boss hand Wiggle Room still helps: it's the difference between beating the boss or not.
+  const wiggle = out === 1 && (!nobody || run.boss) ? readyCharm(run, 'wiggle') : undefined;
+  const shield = out > 0 && !nobody && !wiggle && run.boss ? readyCharm(run, 'shield') : undefined;
   if (wiggle) {
     wiggle.used = true;
     savedBy = 'wiggle';
     made = true;
-  } else if (shield) {
+  } else if (nobody) savedBy = 'nobody';
+  else if (shield) {
     shield.used = true;
     savedBy = 'shield';
   } else if (!made) run.lives--;

@@ -70,7 +70,7 @@ The next round deals automatically after a short pause (or press **Deal round N*
 
 The first player to reach the target score (**5 points** by default) wins. If two or more players reach it on the same round with the same score, play continues until one player is ahead on their own.
 
-When the game ends you can start a rematch with the same players, or tap **See everyone's stats**.
+The winner gets a crown and a dance. Start a rematch with the same players, look at the **Stats**, or tap **Share** for a picture of the result to send to Messenger, WhatsApp or anywhere else (on a computer it's downloaded).
 
 ## Rules at a glance
 
@@ -105,7 +105,7 @@ Photos are cut out and shrunk on your device, and only the small cut-out is stor
 
 ## Settings
 
-Tap **Settings** in the lobby, or ⚙️ during a game.
+Tap **Settings** in the lobby, or ⚙️ during a game. You can change them while the server's still waking up: the table gets them as soon as it answers.
 
 - **Points to win** (1–5): set in the lobby before the game starts.
 - **Game pace** (Relaxed, Normal, Quick): how long the table pauses between tricks and rounds. Applies to everyone.
@@ -129,12 +129,12 @@ The game can sit on your home screen like an app and open full screen, with no b
 
 ## Stats and history
 
-Tap **Stats** in the lobby, or **See everyone's stats** after a game.
+Tap **Stats** in the lobby or after a game. **Share** makes a picture of whichever list you're looking at.
 
 - **Family:** each family member's wins, games and win rate, the bid they make most often ("Usually bids 1"), and any **badges** they've earned. Tap someone to see what their badges mean. Every finished online game counts.
 - **Rivals:** head-to-head records: for each pair of family members, who finished higher in the games they both played.
 - Family and Rivals each switch between **Online** and **In person** (games scored on the [scoresheet](#scoresheet-for-real-cards)).
-- **Practice:** games played alone against computer players, kept completely separate so practice never changes anyone's family record. It has its own wins, badges and list of latest games, and shows how far everyone has climbed [the ladder](#the-ladder) and everyone's longest [run](#the-run).
+- **The Run:** the most hands each person has lasted in [The Run](#the-run). Other practice games aren't recorded.
 - **Recent:** the last 20 finished games with other people: when, who won, and everyone's final score. Guests appear here by name, but don't get stats of their own.
 
 **Badges** only show the habits someone actually has:
@@ -161,21 +161,7 @@ In the lobby, a seat is released if its player has been gone for 30 seconds. If 
 
 ## Practice
 
-On your own at the table? Press **Play** and pick up where you left off on the **ladder**, see how long you can last in **The Run**, or set up a **Custom game**: how many computers (1–6), how good they are and the points to win. If other people are at the table but you'd rather practice, tap **Practice instead**.
-
-### The ladder
-
-<img src="docs/screenshots/ladder.png" alt="The practice ladder, on level 7" width="260" />
-
-Twenty levels, each one short game. It starts with two computers who make plenty of mistakes and ends with six Hard ones, first to 5. Win to unlock the next level. If you lose, just try again: you never drop back down.
-
-Each level has three stars, and you need to win to get any of them:
-
-1. **Win.**
-2. **Win without missing many bids** (one at most, or none on some levels).
-3. **Win and do the challenge**, such as making a bid of 0, getting a slider, or making a bid of 3 or more.
-
-You don't have to get them all in the same game: a star is yours once you've earned it. A crown marks a Hard computer sitting with easier ones. Your level and stars show in the **Practice** stats, and follow you to your other devices.
+On your own at the table? Press **Play** and see how long you can last in **The Run**, or set up a **Custom** game: how many computers (1–6), how good they are and the points to win. Custom games are just for fun: nothing's recorded. If other people are at the table but you'd rather practice, tap **Practice instead**.
 
 ### The Run
 
@@ -184,7 +170,7 @@ You don't have to get them all in the same game: a star is yours once you've ear
   <img src="docs/screenshots/run-charms.png" alt="Picking a charm after beating a boss" width="200" />
 </p>
 
-How many hands can you last against three computers? You have **three lives**, and lose one each time you miss your bid. There's no finish line: the run goes on until your lives are gone, and your score is the number of hands you lasted. The computers' scores don't matter, but they get better every five hands.
+How many hands can you last against three computers? You have **three lives**, and lose one each time you miss your bid, unless **nobody** at the table made theirs. There's no finish line: the run goes on until your lives are gone, and your score is the number of hands you lasted. The computers' scores don't matter, but they get better every five hands.
 
 **Charms** bend the rules. You pick your first after hand 2 and another after each boss, and can hold two. Each works once, then comes back after the next boss hand.
 
@@ -218,7 +204,7 @@ Practice games run on your own device, so they **need no signal**: they work on 
 1. **Open the game once while you have signal.** It saves itself to your device (about 3 MB) and says so. After that it opens with no signal, any time. Installing it as an app is a good idea, and on an iPhone or iPad it's the reliable way: Safari can clear the saved copy if you don't open the game for about a week. The installed app keeps its own copy, so open it once with signal after installing.
 2. With no connection, press **Play** as usual: it starts a practice game.
 
-The game is saved after every move, so you can lock your phone, switch apps or close it and **carry on** later. The **×** at the top of the game is the way out: exit to the menu and keep the game, or end it. It also stands still while it's off screen. Finished games go into your **Practice** stats, waiting on the device until you're back online.
+The game is saved after every move, so you can lock your phone, switch apps or close it and **carry on** later. The **×** at the top of the game is the way out: exit to the menu and keep the game, or end it. It also stands still while it's off screen. Finished runs go into the stats, waiting on the device until you're back online.
 
 Computer players only appear in practice, never at the family table. They show up as **Player 2**, **Player 3** and so on, each a robot in its own colour. They follow the same rules as everyone else:
 
@@ -234,11 +220,11 @@ When there's a new version, the app updates itself the next time you open it wit
 
 Playing in person? Tap **Scoresheet** in the lobby (it doesn't need the game server, or any signal once the app is [saved to your device](#practice)) and one person keeps score.
 
-1. **Seat everyone.** Tap yourself, then everyone clockwise. Add visitors by name, and tap two seats on the table to swap them. Choose the points to win.
+1. **Seat everyone.** Tap yourself, then everyone clockwise. Add visitors by name, and drag anyone to another seat: the others shuffle round to make room. Choose the points to win.
 2. **Draw the first dealer.** It's picked at random, and the deal then moves one seat clockwise after every hand. Everyone's character stands round the table, and the dealer deals the cards out.
 3. **Enter the bids.** It asks each person in turn, starting on the dealer's left. The dealer bids last and can't make the total 7. Tap a face to change a bid.
-4. **After the hand,** tap **Score the hand**, then everyone who got their bid and save. Points are added and the deal moves on. The first to the target with a clear lead wins.
-5. **Stop whenever you like.** The **×** at the top lets you **end the game there and save it** (whoever's in front wins, and a tie is shared), or **exit to the menu** and carry on later.
+4. **After the hand,** press **Score the hand**, tap everyone who got their bid and save. You'll see who got it, then **Next hand** moves the deal on. For the first minute it's a slider instead of a button, so nobody scores a hand by accident before it's been played. The first to the target with a clear lead wins.
+5. **Stop whenever you like.** The **×** at the top lets you **end the game there and save it** (whoever's in front wins, and a tie is shared), **exit to the menu** and carry on later, or **reset and exit** without saving anything.
 
 Changed your mind about how long to play? **Settings** has the points to win. It can only go to more than the top score, so changing it never finishes the game.
 
@@ -302,7 +288,7 @@ STATS_URL=http://localhost:8788 STATS_SECRET=local-stats-secret npm run start-se
 npm test
 ```
 
-This runs the rule tests (bidding, tricks, scoring), the server tests (a real server with real connections: joining, watching, taking over a seat, guests, profiles, private games, abandoned games, finished games reaching the stats, and that nobody can act at a table they're not at), the stats tests (storage, totals, streaks, sliders and the other badges, head-to-head, saved table settings, upgrading an older database, and that only the game server can record online family results), the profile tests (the passcode, photos, names), the ladder tests (stars, levels, and that better computers really do make more bids), the offline tests (whole games, closing the app after every move and carrying on) and the computer-player tests. `npm run typecheck` checks the types. GitHub Actions runs both on every push.
+This runs the rule tests (bidding, tricks, scoring), the server tests (a real server with real connections: joining, watching, taking over a seat, guests, profiles, private games, abandoned games, finished games reaching the stats, and that nobody can act at a table they're not at), the stats tests (storage, totals, streaks, sliders and the other badges, head-to-head, saved table settings, upgrading an older database, and that only the game server can record online family results), the profile tests (the passcode, photos, names), the offline tests (whole games, closing the app after every move and carrying on) and the computer-player tests. `npm run typecheck` checks the types. GitHub Actions runs both on every push.
 
 ### Project layout
 
@@ -316,19 +302,20 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `server/tables.ts` | The family table, private practice tables, watchers, taking over a seat |
 | `server/view.ts` | What each device is sent (only its own hand) |
 | `server/identity.ts`, `server/publicId.ts` | Each device's secret token and the public id everyone else sees |
-| `server/stats.ts` | Tallies each trick and round (sliders, early tricks, bids…) and sends every finished game to the stats API |
+| `server/stats.ts` | Tallies each trick and round (sliders, early tricks, bids…) and sends every finished family game to the stats API |
 | `server/settings.ts` | Loads and saves the family table's settings, so a restart doesn't reset them |
 | `server/utils/` | Game rules: dealing, follow-suit and trick winners, bidding rules, scoring |
-| `server/bot/` | Computer players: what each one may see, the strategies from Beginner to Hard, and the Monte Carlo search |
+| `server/bot/` | Computer players: what each one may see, the strategies from Easy to Hard, and the Monte Carlo search |
 | `shared/types.ts` | Types shared by the client and server |
 | `shared/stats.ts` | The finished-game record and the stats the app shows |
-| `functions/api/` | The stats and profiles API, run by Cloudflare Pages: `/api/profiles` (needs the family passcode), `GET /api/pictures/<id>`, `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet, offline play and The Run), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
+| `functions/api/` | The stats and profiles API, run by Cloudflare Pages: `/api/profiles` (needs the family passcode), `GET /api/pictures/<id>`, `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet and The Run), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
 | `stats/` | Stats and profile storage (Cloudflare D1 / SQLite), plus a local version for tests and `npm run stats-server` |
 | `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats, scoresheet) |
 | `src/components/CharacterTable.svelte` | Everyone's character round the card table: the lobby's waiting area (`Plaza.svelte`) and the scoresheet's animated table (`ScoringTable.svelte`) |
 | `src/components/GameTable.svelte`, `src/utils/tableLayout.ts` | The table in a game: everyone's character standing behind it, dealing, putting down cards and picking up tricks, and where they all fit on any screen |
 | `src/utils/me.ts`, `src/utils/profiles.ts` | Who this device belongs to, and everyone's names and photos |
-| `shared/ladder.ts` | The practice ladder: every level, its stars and challenges |
+| `shared/pace.ts` | How long everything takes at each pace |
+| `src/utils/shareCard.ts` | Draws the picture of a result to share |
 | `shared/run.ts`, `server/run.ts` | The Run: its rules (lives, charms, bosses), and how they're applied at a table |
 | `src/components/run/` | The Run's screens |
 | `src/offline/` | Practice games: runs the code in `server/` on the device itself, in a background worker, and saves the game |

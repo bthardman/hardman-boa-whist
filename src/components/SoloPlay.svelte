@@ -1,16 +1,16 @@
 <script lang="ts">
-  // Pressing Play on your own: climb the ladder, or choose how many computers and how good they are.
+  // Pressing Play on your own: The Run, or a game against as many computers as you like.
   // The game runs on this device, so it needs no signal.
   import { onMount } from 'svelte';
   import { gameState } from '../store';
   import { MAX_PLAYERS, type BotDifficulty } from '../../shared/types';
   import { botAvatarUrl } from '../avatarUtils';
   import { askingSolo, savedGame } from '../offline/offlineGame';
-  import { setupForLevel, setupForRun, type SoloSetup } from '../offline/saved';
+  import { setupForRun, type SoloSetup } from '../offline/saved';
   import { me, statsKeyOf } from '../utils/me';
   import { playSolo } from '../utils/pages';
+  import { chosenPace } from '../utils/tableSettings';
   import GuestSheet from './GuestSheet.svelte';
-  import Ladder from './Ladder.svelte';
   import ProfileSheet from './ProfileSheet.svelte';
   import RunStart from './run/RunStart.svelte';
   import Icon from './ui/Icon.svelte';
@@ -18,7 +18,6 @@
   const KEY = 'boa_whist_solo';
   const KIND_KEY = 'boa_whist_solo_kind';
   const kinds = [
-    { value: 'ladder', label: 'Ladder' },
     { value: 'run', label: 'The Run' },
     { value: 'custom', label: 'Custom' }
   ] as const;
@@ -27,9 +26,9 @@
   function loadKind(): Kind {
     try {
       const last = localStorage.getItem(KIND_KEY);
-      return kinds.find((k) => k.value === last)?.value ?? 'ladder';
+      return kinds.find((k) => k.value === last)?.value ?? 'run';
     } catch {
-      return 'ladder';
+      return 'run';
     }
   }
   const difficulties: { value: BotDifficulty; label: string; hint: string }[] = [
@@ -45,14 +44,13 @@
       computers: 3,
       difficulty: table?.botDifficulty ?? 'medium',
       winningScore: table?.winningScore ?? 5,
-      gameSpeed: table?.gameSpeed ?? 'normal'
+      gameSpeed: chosenPace() ?? table?.gameSpeed ?? 'normal'
     };
     try {
       const last = JSON.parse(localStorage.getItem(KEY) ?? '{}');
       if (Number.isInteger(last.computers) && last.computers >= 1 && last.computers < MAX_PLAYERS) setup.computers = last.computers;
       if (difficulties.some((d) => d.value === last.difficulty)) setup.difficulty = last.difficulty;
       if ([1, 2, 3, 4, 5].includes(last.winningScore)) setup.winningScore = last.winningScore;
-      if (!table && ['slow', 'normal', 'fast'].includes(last.gameSpeed)) setup.gameSpeed = last.gameSpeed;
     } catch {
       /* nothing saved, or storage blocked */
     }
@@ -104,14 +102,12 @@
         <button class="btn btn-ghost btn-block carry-on" type="button" on:click={() => (startAgain = true)}>Start a new game</button>
         {#if underWay?.run}<p class="note">Starting something new ends your run where it is.</p>{/if}
       {:else}
-      <div class="segmented three kinds" role="group" aria-label="Which kind of practice">
+      <div class="segmented two kinds" role="group" aria-label="Which kind of practice">
         {#each kinds as k}
           <button type="button" class:active={kind === k.value} aria-pressed={kind === k.value} on:click={() => (kind = k.value)}>{k.label}</button>
         {/each}
       </div>
-      {#if kind === 'ladder'}
-        <Ladder person={statsKeyOf($me)} on:play={(e) => start(setupForLevel(e.detail, setup.gameSpeed))} />
-      {:else if kind === 'run'}
+      {#if kind === 'run'}
         <RunStart person={statsKeyOf($me)} on:play={() => start(setupForRun(setup.gameSpeed))} />
       {:else}
       <fieldset>
@@ -196,6 +192,9 @@
   }
   .five {
     grid-template-columns: repeat(5, 1fr);
+  }
+  .two {
+    grid-template-columns: repeat(2, 1fr);
   }
   .three {
     grid-template-columns: repeat(3, 1fr);

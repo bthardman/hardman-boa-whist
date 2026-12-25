@@ -24,7 +24,8 @@
   import { socket } from '../socket';
   import { displayName } from '../../shared/players';
   import { getPlayerAvatarUrl } from '../avatarUtils';
-  import { isCalm } from '../utils/characterMotion';
+  import { isCalm, newId, type Saying } from '../utils/characterMotion';
+  import { paceOf, scaleMs as scaled } from '../../shared/pace';
   import { playInFlight } from '../utils/playInFlight';
   import { registerErrorHandler } from '../utils/socketHandlers';
   import { showToast } from '../utils/toast';
@@ -39,6 +40,7 @@
     sortHand,
     totalBids
   } from '../utils/gameUtils';
+  import { fitText } from '../utils/fitText';
   import { soundEffects } from '../utils/soundEffects';
   import { turnFlash, textSize } from '../utils/prefs';
 
@@ -52,7 +54,7 @@
   $: snug = practice && viewportW <= 520;
   $: handsSoFar = state?.run ? handsLasted(state) : 0;
   $: endingMeans = !state?.run
-    ? "It won't go in your stats."
+    ? "Practice games don't go in the stats, so there's nothing to lose."
     : handsSoFar
       ? `The ${handsSoFar === 1 ? 'hand' : `${handsSoFar} hands`} you've finished still ${handsSoFar === 1 ? 'counts' : 'count'}.`
       : "You haven't finished a hand yet, so it won't count.";
@@ -72,12 +74,8 @@
     return t;
   }
 
-  // ---- Game pace (mirrors the server's timing so animations line up) ----
-  $: gameSpeed = $gameState?.gameSpeed ?? 'normal';
-  function scaleMs(ms: number): number {
-    const m = gameSpeed === 'slow' ? 1.35 : gameSpeed === 'fast' ? 0.7 : 1;
-    return Math.max(120, Math.round(ms * m));
-  }
+  // ---- Game pace (the same as the server's timing, so animations line up) ----
+  const scaleMs = (ms: number): number => scaled(ms, $gameState?.gameSpeed);
 
   // ---- Derived game facts ----
   $: state = $gameState;
@@ -175,12 +173,12 @@
   // ---- Reactions: tap your picture to pick one; everyone sees it as a speech bubble ----
   const emoteIds = Object.keys(EMOTES) as EmoteId[];
   let emotePickerOpen = false;
-  let emotes: Record<string, { emoji: string; text: string }> = {};
+  let emotes: Record<string, Saying> = {};
   const emoteTimers = new Map<string, ReturnType<typeof setTimeout>>();
   function onEmote({ playerId, emote }: { playerId: string; emote: EmoteId }) {
     const e = EMOTES[emote];
     if (!e) return;
-    emotes = { ...emotes, [playerId]: { ...e } }; // a fresh object replays the bubble animation
+    emotes = { ...emotes, [playerId]: { ...e, id: newId() } };
     const old = emoteTimers.get(playerId);
     if (old) clearTimeout(old);
     emoteTimers.set(
@@ -229,6 +227,10 @@
   let viewportH = 800;
   let viewportW = 1024;
   $: isTablet = viewportW >= 700 && viewportH >= 700;
+  /** On small phones the bid panel goes over your own picture, so it covers less of the table. */
+  $: smallPhone = viewportW <= 520 && viewportH <= 800;
+  $: overSeat = smallPhone && !(run?.charms.length && usable.size);
+  let seatHeight = 0;
   $: cardW = Math.round(Math.max(58, Math.min(isTablet ? 132 : 108, handWidth / 4.6, viewportH * 0.15)));
   $: textScale = $textSize === 'largest' ? 1.3 : $textSize === 'large' ? 1.15 : 1;
   $: isShortLandscape = viewportW > viewportH && viewportW >= 700 && viewportH >= 521 && viewportH < 800;
@@ -269,18 +271,20 @@
   }
 
   // ---- Everyone says their bid ----
-  let bidSaid: Record<string, { text: string }> = {};
+  let bidSaid: Record<string, Saying> = {};
   let prevBids: Record<string, boolean> = {};
   let bidTimer: ReturnType<typeof setTimeout> | null = null;
   $: if (state) {
     if (phase === 'bidding') {
       const newlyBid = players.find((p) => hasBid(p) && !prevBids[p.playerId]);
       if (newlyBid && newlyBid.playerId !== $localPlayer?.playerId) {
-        bidSaid = { [newlyBid.playerId]: { text: `Bid ${newlyBid.bid ?? '?'}` } };
+        bidSaid = { [newlyBid.playerId]: { id: newId(), text: `Bid ${newlyBid.bid ?? '?'}` } };
         if (bidTimer) clearTimeout(bidTimer);
         bidTimer = later(() => (bidSaid = {}), 2800);
       }
       prevBids = Object.fromEntries(players.map((p) => [p.playerId, hasBid(p)]));
+      // Never over the bid panel. It's gone for good, so it can't pop up again once you've bid.
+      if (isBiddingLocal) bidSaid = {};
     } else {
       prevBids = {};
     }
@@ -461,18 +465,17 @@
       <div class="round">
         <span class="round-label num">{roundWord} {state.roundNumber}</span>
         <span class="round-meta">
-          {#if !run}<span class="round-target">{#if state.ladder}Level {state.ladder.level} · {/if}First to {state.winningScore ?? 5}</span>{/if}
+          {#if !run}<span class="round-target">First to {state.winningScore ?? 5}</span>{/if}
           <span class="trumps" title="Hearts are always trumps"><span role="img" aria-label="Hearts">❤️</span> is trumps</span>
-          {#if phase === 'tricks' && !secretBids}
-            <span class="round-bids" title="Total bid against the 7 tricks">{bidBalanceLabel(players)}</span>
-          {/if}
+          <!-- Always a line here, or the table would move when it came and went. -->
+          <span class="round-bids" title="Total bid against the 7 tricks">{secretBids ? 'Secret bids' : phase === 'bidding' ? `Bids ${totalBids(players)}/${TRICKS_PER_ROUND}` : bidBalanceLabel(players)}</span>
         </span>
       </div>
       </div>
       <!-- Turn status lives in the shared top bar so it never looks attached to a player's seat. -->
       <div class="status" class:mine={isLocalTurn} role="status" aria-live="polite">
         {#key statusText}
-          <span in:fade={{ duration: 160 }}>{statusText || '\u00A0'}</span>
+          <span in:fade={{ duration: 160 }} use:fitText={statusText}>{statusText || '\u00A0'}</span>
         {/key}
       </div>
       <div class="actions">
@@ -496,15 +499,16 @@
         others={opponents}
         me={myArea}
         bidding={isBiddingLocal}
+        panelDrop={overSeat ? seatHeight : 0}
         activeId={(isBiddingPhase || phase === 'tricks') && !isTrickResolving ? (currentPlayer?.playerId ?? null) : null}
         justWonId={trickWinnerId}
         done={(p) => (isBiddingPhase ? hasBid(p) : playedIds.has(p.playerId))}
         {seen}
         cheering={(p) => made(p) && !!phase}
-        sayings={isBiddingLocal ? emotes : { ...bidSaid, ...emotes }}
+        sayings={{ ...bidSaid, ...emotes }}
         cardMax={isTablet || isShortLandscape ? 134 : 116}
         {textScale}
-        pace={gameSpeed === 'slow' ? 1.35 : gameSpeed === 'fast' ? 0.7 : 1}
+        pace={paceOf(state.gameSpeed)}
         bind:reaching
         on:tally={(e) => (tricksFor = e.detail)}
       >
@@ -557,8 +561,8 @@
     </section>
 
     {#if $localPlayer}
-      <section class="my-area" class:with-charms={!!run?.charms.length} class:idle-charms={!usable.size} class:turn={isLocalTurnToPlay} class:bidding={isBiddingLocal} aria-label="Your hand" bind:this={myArea}>
-        <div class="me-seat">
+      <section class="my-area" class:with-charms={!!run?.charms.length} class:idle-charms={!usable.size} class:turn={isLocalTurnToPlay} class:bidding={isBiddingLocal && smallPhone} aria-label="Your hand" bind:this={myArea}>
+        <div class="me-seat" bind:clientHeight={seatHeight}>
           <Seat
             bind:this={seat}
             player={$localPlayer}
@@ -872,7 +876,9 @@
     font-size: 1.35em;
   }
   .pill-note {
-    margin-top: 6px;
+    position: absolute;
+    bottom: 4px;
+    z-index: 30;
     padding: 0.45rem 1rem;
     border-radius: 999px;
     background: var(--ice);
@@ -1323,17 +1329,20 @@
     .round-target {
       display: none;
     }
+    /* Always room for two lines: the text shrinks to fit rather than pushing the table down. */
     .status {
-      padding: 0.35rem 0.8rem;
+      display: grid;
+      place-content: center;
+      height: 2.6em;
+      padding: 0 0.7rem;
       font-size: 1.05rem;
+      line-height: 1.1;
     }
   }
-  /* Small phones: the bid panel needs the space more than your own picture does. */
-  @media (max-width: 520px) and (max-height: 800px) {
-    .my-area.bidding .me-seat,
-    .my-area.bidding.idle-charms .my-charms {
-      display: none;
-    }
+  /* The bid panel's over these on small phones. They keep their place, so nothing else moves. */
+  .my-area.bidding .me-seat,
+  .my-area.bidding.idle-charms .my-charms {
+    visibility: hidden;
   }
   @media (max-height: 520px) and (orientation: landscape) {
     .board {

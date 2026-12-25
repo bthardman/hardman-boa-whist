@@ -5,6 +5,7 @@
   import { page } from '../utils/pages';
   import { fxVolume, musicVolume, turnFlash, textSize, keepScreenOn } from '../utils/prefs';
   import { installPlatform, installPrompt, promptInstall } from '../utils/installApp';
+  import { changeSettings } from '../utils/tableSettings';
   import Icon from './ui/Icon.svelte';
   import type { GameSpeed } from '../../shared/types';
 
@@ -34,12 +35,8 @@
   function close() {
     dispatch('close');
   }
-  function setSpeed(value: GameSpeed) {
-    socket.emit('set_game_speed', { roomId: $roomId, gameSpeed: value });
-  }
-  function setTarget(value: number) {
-    socket.emit('set_winning_score', { roomId: $roomId, winningScore: value });
-  }
+  const setSpeed = (gameSpeed: GameSpeed) => changeSettings({ gameSpeed });
+  const setTarget = (winningScore: number) => changeSettings({ winningScore });
   function runDangerAction() {
     if (!confirmingDanger) {
       confirmingDanger = true;

@@ -96,7 +96,16 @@ body {
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  /* A long press on a word would otherwise pick it out and offer to search for it. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   overflow: hidden;
+}
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Subtle felt weave over every screen. */

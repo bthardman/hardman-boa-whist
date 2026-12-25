@@ -11,6 +11,7 @@ import type { SoloSetup } from '../offline/saved';
 import { asPlayer, me, sittingOut } from './me';
 import { showToast } from './toast';
 import { reachTable, unreachable } from './reachTable';
+import { lastSettings, rememberSettings } from './tableSettings';
 
 export type Page = 'table' | 'offline' | 'scoresheet';
 const pageFromAddress = (): Page =>
@@ -56,8 +57,7 @@ export function backToTable(): void {
 function lobbyWhileConnecting(): GameState {
   const viewerId = lastOnline?.viewerId ?? 'me';
   return {
-    winningScore: lastOnline?.winningScore,
-    gameSpeed: lastOnline?.gameSpeed,
+    ...get(lastSettings),
     botDifficulty: lastOnline?.botDifficulty,
     roomId: onlineRoom,
     state: 'lobby',
@@ -131,6 +131,9 @@ unreachable.subscribe((problem) => {
   onlineRoom = get(roomId);
   lastOnline = state;
   showLobbyWhileConnecting();
+});
+gameState.subscribe((state) => {
+  if (state && current === 'table' && !state.isPractice && !get(connecting)) rememberSettings(state);
 });
 // Losing the connection in the lobby.
 localSocketId.subscribe((id) => {

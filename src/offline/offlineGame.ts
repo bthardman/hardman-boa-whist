@@ -6,8 +6,7 @@ import { runRecord } from '../../shared/run';
 import type { GameState } from '../../shared/types';
 import { roomId } from '../store';
 import { connectOffline, disconnectOffline } from '../socket';
-import { saveOfflineGame } from '../utils/localGames';
-import { recordLadderGame } from '../utils/ladder';
+import { saveFinishedRun } from '../utils/localGames';
 import { recordRun } from '../utils/runs';
 import { showToast } from '../utils/toast';
 import { get } from 'svelte/store';
@@ -57,7 +56,7 @@ function giveUpRun() {
   const record = run && runRecord(run, uuidv4());
   if (!record) return;
   recordRun(record);
-  saveOfflineGame(record);
+  saveFinishedRun(record);
   forgetOfflineGame(); // so it can't be counted twice
 }
 
@@ -90,9 +89,8 @@ export function startOfflineGame(onFail: () => void, onNothing: () => void): voi
     if (worker !== mine) return;
     if (message.type === 'event') deliver(message.event, message.data);
     else if (message.type === 'finished') {
-      if (message.game.kind === 'run') recordRun(message.game);
-      else recordLadderGame(message.game);
-      saveOfflineGame(message.game);
+      recordRun(message.run);
+      saveFinishedRun(message.run);
     } else {
       try {
         localStorage.setItem(KEY, message.saved);

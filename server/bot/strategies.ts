@@ -1,4 +1,4 @@
-// How the computer players think, from Easy to Hard and the ladder's steps in between. They all see exactly the same thing
+// How the computer players think, from Easy to Hard and The Run's steps in between. They all see exactly the same thing
 // (their own hand plus what's been played in public); only the thinking differs.
 import type { BotSkill, Card } from '../../shared/types.ts';
 import { targetsOf, type BotView } from './botView.ts';
@@ -100,12 +100,11 @@ export const hard = (samples?: number) =>
     bidMaxSamples: 600
   });
 
-/** The in-between steps the ladder uses (see shared/ladder.ts). */
-const beginner = careless('beginner', 0.8, 0.7);
+/** The in-between steps The Run uses (see shared/run.ts). */
 const steady = careless('steady', 0.3, 0.2);
 const sharp = search('sharp', { samples: 8, policy: sharpPolicy });
 
 /** `samples` fixes how much Hard thinks, for tests. */
 export function strategyFor(skill: BotSkill, samples?: number): Strategy {
-  return skill === 'hard' ? hard(samples) : { beginner, easy, steady, medium, sharp }[skill];
+  return skill === 'hard' ? hard(samples) : ({ easy, steady, medium, sharp }[skill] ?? easy);
 }

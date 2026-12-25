@@ -38,21 +38,34 @@ describe('lives', () => {
   const run = (over: Partial<Run> = {}): Run => ({ ...newRun(makeRng(2)), ...over });
   it('takes one for a miss and none for making it', () => {
     const r = run();
-    expect(finishHand(r, 1, 2, 2)).toMatchObject({ made: true, before: 3, after: 3 });
-    expect(finishHand(r, 2, 2, 4)).toMatchObject({ made: false, before: 3, after: 2 });
+    expect(finishHand(r, 1, 2, 2, true)).toMatchObject({ made: true, before: 3, after: 3 });
+    expect(finishHand(r, 2, 2, 4, true)).toMatchObject({ made: false, before: 3, after: 2 });
     expect(r.lives).toBe(2);
   });
   it('gives one back for beating a boss, up to three', () => {
     const hurt = run({ lives: 1, boss: 'secret' });
-    finishHand(hurt, 5, 1, 1);
+    finishHand(hurt, 5, 1, 1, true);
     expect(hurt).toMatchObject({ lives: 2, beaten: ['secret'] });
     const full = run({ boss: 'secret' });
-    finishHand(full, 5, 1, 1);
+    finishHand(full, 5, 1, 1, true);
     expect(full.lives).toBe(3);
+  });
+  it('takes nothing when nobody at the table made their bid', () => {
+    const r = run({ lives: 1 });
+    expect(finishHand(r, 1, 2, 4, false)).toMatchObject({ made: false, savedBy: 'nobody', before: 1, after: 1 });
+    expect(finishHand(r, 3, 2, 2, false)).toMatchObject({ made: true, savedBy: undefined, after: 1 });
+    // Charms aren't wasted on it, unless Wiggle Room would beat a boss.
+    r.boss = 'secret';
+    r.charms = [{ id: 'shield', used: false }];
+    expect(finishHand(r, 5, 2, 4, false)).toMatchObject({ savedBy: 'nobody', after: 1 });
+    expect(r.beaten).toEqual([]);
+    r.charms = [{ id: 'wiggle', used: false }];
+    expect(finishHand(r, 6, 2, 3, false).savedBy).toBe('wiggle');
+    expect(r).toMatchObject({ lives: 2, beaten: ['secret'] });
   });
   it('ends with the last life, with nothing left to pick', () => {
     const r = run({ lives: 1, boss: 'secret' });
-    expect(finishHand(r, 5, 1, 3).after).toBe(0);
+    expect(finishHand(r, 5, 1, 3, true).after).toBe(0);
     expect(r.offer).toBeUndefined();
   });
 });
@@ -64,7 +77,7 @@ describe('the pattern of a run', () => {
     for (let hand = 1; hand <= 15; hand++) {
       startHand(r, hand);
       expect(!!r.boss).toBe(hand % 5 === 0);
-      finishHand(r, hand, 1, 1);
+      finishHand(r, hand, 1, 1, true);
       if (r.offer) offered.push(hand);
     }
     expect(offered).toEqual([2, 5, 10, 15]);
@@ -82,14 +95,14 @@ describe('the pattern of a run', () => {
     seen.slice(1).forEach((b, i) => expect(b).not.toBe(seen[i]));
   });
   it('makes the computers better every five hands, up to Hard', () => {
-    expect([1, 5, 6, 11, 16, 21, 99].map((h) => computersFor(h)[2])).toEqual(['easy', 'easy', 'steady', 'medium', 'hard', 'hard', 'hard']);
+    expect([1, 5, 6, 11, 16, 21, 99].map((h) => computersFor(h)[2])).toEqual(['medium', 'medium', 'sharp', 'sharp', 'hard', 'hard', 'hard']);
     expect([4, 5, 20, 25].map(getsHarderAfter)).toEqual([false, true, true, false]);
     const t = table(16);
-    expect(t.room.players.filter((p) => p.isBot).map((p) => p.botSkill)).toEqual(['sharp', 'sharp', 'hard']);
+    expect(t.room.players.filter((p) => p.isBot).map((p) => p.botSkill)).toEqual(['sharp', 'hard', 'hard']);
   });
   it('waits for a charm to be picked, and picking deals the next hand', () => {
     const t = table(2);
-    finishHand(t.run, 2, 1, 1);
+    finishHand(t.run, 2, 1, 1, true);
     t.room.state = 'round_end';
     const [id] = t.run.offer!;
     expect(chooseCharm(t.room, CHARM_IDS.find((c) => !t.run.offer!.includes(c))!)).toMatch(/offer/);
@@ -187,24 +200,24 @@ describe('charms', () => {
   });
   it('Wiggle Room saves a bid one out, once, and only one out', () => {
     const r: Run = { ...newRun(), charms: [{ id: 'wiggle', used: false }] };
-    expect(finishHand(r, 1, 2, 4)).toMatchObject({ made: false, after: 2 });
-    expect(finishHand(r, 3, 2, 3)).toMatchObject({ made: true, savedBy: 'wiggle', after: 2 });
-    expect(finishHand(r, 4, 2, 3)).toMatchObject({ made: false, after: 1 });
+    expect(finishHand(r, 1, 2, 4, true)).toMatchObject({ made: false, after: 2 });
+    expect(finishHand(r, 3, 2, 3, true)).toMatchObject({ made: true, savedBy: 'wiggle', after: 2 });
+    expect(finishHand(r, 4, 2, 3, true)).toMatchObject({ made: false, after: 1 });
   });
   it('Boss Shield saves a life on a boss hand only, and the boss is not beaten', () => {
     const r: Run = { ...newRun(), charms: [{ id: 'shield', used: false }] };
-    expect(finishHand(r, 4, 0, 3)).toMatchObject({ after: 2 });
+    expect(finishHand(r, 4, 0, 3, true)).toMatchObject({ after: 2 });
     r.boss = 'secret';
-    expect(finishHand(r, 5, 0, 3)).toMatchObject({ made: false, savedBy: 'shield', after: 2 });
+    expect(finishHand(r, 5, 0, 3, true)).toMatchObject({ made: false, savedBy: 'shield', after: 2 });
     expect(r.beaten).toEqual([]);
   });
   it('Wiggle Room goes before Boss Shield, because it beats the boss', () => {
     const r: Run = { ...newRun(), lives: 1, boss: 'secret', charms: [{ id: 'shield', used: false }, { id: 'wiggle', used: false }] };
-    expect(finishHand(r, 5, 1, 2)).toMatchObject({ made: true, savedBy: 'wiggle', after: 2 });
+    expect(finishHand(r, 5, 1, 2, true)).toMatchObject({ made: true, savedBy: 'wiggle', after: 2 });
   });
   it('gets every charm ready again after a boss hand, made or missed', () => {
     const r: Run = { ...newRun(), boss: 'secret', charms: [{ id: 'peek', used: true }, { id: 'wind', used: true }] };
-    finishHand(r, 5, 1, 3);
+    finishHand(r, 5, 1, 3, true);
     expect(r.charms.every((c) => !c.used)).toBe(true);
   });
   it('Slider gets the other charm ready again, for winning with a 7 or lower', () => {
@@ -290,7 +303,7 @@ describe('boss hands', () => {
       for (let moves = 0; t.room.state === 'bidding' || t.room.players.some((p) => p.hand.length); moves++) {
         expect(moves).toBeLessThan(60);
         const seat = t.room.currentPlayer;
-        const move = chooseMove(t.room, seat, log, (['beginner', 'steady', 'medium', 'sharp'] as const)[seat % 4])!;
+        const move = chooseMove(t.room, seat, log, (['easy', 'steady', 'medium', 'sharp'] as const)[seat % 4])!;
         expect(move.kind === 'bid' ? applyBid(t.ctx, t.room, seat, move.bid) : applyPlay(t.ctx, t.room, seat, move.cardId)).toBeNull();
         if (t.room.currentTrick.length === t.room.players.length) t.room.currentTrick = [];
       }

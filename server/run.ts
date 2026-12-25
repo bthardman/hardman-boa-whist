@@ -60,7 +60,8 @@ export function finishRunHand(room: GameState): boolean {
   const { run } = room;
   const me = room.players[personSeat(room)];
   if (!run || !me) return false;
-  finishHand(run, room.roundNumber, me.bid ?? 0, me.tricksWon);
+  const othersMade = room.players.some((p) => p !== me && p.bid === p.tricksWon);
+  finishHand(run, room.roundNumber, me.bid ?? 0, me.tricksWon, othersMade);
   return run.lives > 0;
 }
 

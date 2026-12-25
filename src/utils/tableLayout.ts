@@ -27,8 +27,8 @@ export type TableSpace = {
   label: number;
   /** Enough width to read a name. */
   labelWidth: number;
-  /** The size of what's in the middle. */
-  centre: { width: number; height: number };
+  /** The size of what's in the middle. The top `cards` of it have to be on the table, clear of its rim. */
+  centre: { width: number; height: number; cards: number };
 };
 
 /** A person is this many times as tall as they are wide (see Figure.svelte). */
@@ -37,6 +37,8 @@ export const FIGURE = 1.32;
 const EDGE = 1.04;
 /** How far down someone their chin is. */
 const CHIN = 0.98;
+/** The widest the table's wooden edge gets (see GameTable.svelte), and a little more. */
+export const RIM = 13;
 const GAP = 4;
 const LARGEST = 150;
 const SMALLEST = 28;
@@ -64,7 +66,7 @@ function place({ width, height, people, label, labelWidth, centre }: TableSpace,
   const below = height - top;
   if (below < centre.height - person * (EDGE - CHIN) && !force) return null;
 
-  const narrowest = Math.min(width, centre.width + 60);
+  const narrowest = Math.min(width, centre.width + 2 * RIM + 30);
   const widest = Math.min(width, Math.max(narrowest, below * 2.6, people * (person + 30)));
   const tableWidth = narrowest + (widest - narrowest) * wide;
   const tableHeight = Math.min(below, Math.max(centre.height + 16, tableWidth * 0.5));
@@ -90,6 +92,7 @@ function place({ width, height, people, label, labelWidth, centre }: TableSpace,
   // In the middle of the table, or lower if that's what it takes to be clear of everyone.
   const lowest = top + tableHeight - centre.height;
   const centreTop = Math.min(lowest, Math.max(top + (tableHeight - centre.height) / 2, lowestFace + 2));
+  if (!force && !onTable(table, centreTop, centre)) return null;
   const block = { left: (width - centre.width) / 2, right: (width + centre.width) / 2, top: centreTop, bottom: centreTop + centre.height };
 
   for (const s of spots) {
@@ -119,6 +122,16 @@ function place({ width, height, people, label, labelWidth, centre }: TableSpace,
     table: { ...table, top: top + shift },
     centre: { x: width / 2, top: centreTop + shift }
   };
+}
+
+/** Are the cards, laid in the middle of the table from `top` down, clear of its rim even at the corners? */
+function onTable(table: TableLayout['table'], top: number, { width, cards }: TableSpace['centre']): boolean {
+  const radius = Math.max(0, table.radius - RIM);
+  const inner = { left: table.left + RIM, top: table.top + RIM, width: table.width - 2 * RIM, height: table.height - 2 * RIM };
+  const fromSide = (inner.width - width) / 2;
+  if (fromSide < 0) return false;
+  const drop = edgeDrop({ width: inner.width, radius }, fromSide);
+  return top >= inner.top + drop - 0.5 && top + cards <= inner.top + inner.height - drop + 0.5;
 }
 
 /** Evenly spaced along the table's edge, rather than across the screen, so the ends aren't crowded. */

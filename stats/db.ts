@@ -14,7 +14,6 @@ import {
   type StatsResponse,
   type TableSettings
 } from '../shared/stats.ts';
-import { addStars } from '../shared/ladder.ts';
 import type { RunRecord } from '../shared/run.ts';
 
 /** The parts of Cloudflare's D1 API this module uses. */
@@ -79,9 +78,13 @@ const ADDED_COLUMNS = [
   `ALTER TABLE game_players ADD COLUMN early_rounds INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE game_players ADD COLUMN last_hearts INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE game_players ADD COLUMN high_bids INTEGER NOT NULL DEFAULT 0`,
-  `ALTER TABLE game_players ADD COLUMN bid_counts TEXT NOT NULL DEFAULT ''`,
-  `ALTER TABLE games ADD COLUMN ladder_level INTEGER`,
-  `ALTER TABLE games ADD COLUMN ladder_stars INTEGER`
+  `ALTER TABLE game_players ADD COLUMN bid_counts TEXT NOT NULL DEFAULT ''`
+];
+
+/** Practice games used to be kept, and aren't any more (only The Run is): this clears out the old ones. */
+const CLEAR_PRACTICE = [
+  `DELETE FROM game_players WHERE game_id IN (SELECT id FROM games WHERE kind = 'practice')`,
+  `DELETE FROM games WHERE kind = 'practice'`
 ];
 
 /** Creates the tables on first use (once per database connection object). */
@@ -96,6 +99,7 @@ export async function ensureSchema(db: D1Like): Promise<void> {
       if (!/duplicate column/i.test(String((err as Error)?.message ?? err))) throw err;
     }
   }
+  await db.batch(CLEAR_PRACTICE.map((sql) => db.prepare(sql)));
   ready.add(db);
 }
 
@@ -109,10 +113,10 @@ function insertStatements(db: D1Like, game: GameRecord): D1Statement[] {
   return [
     db
       .prepare(
-        `INSERT OR IGNORE INTO games (id, ended_at, kind, winning_score, rounds, bot_difficulty, winner_key, ladder_level, ladder_stars)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO games (id, ended_at, kind, winning_score, rounds, bot_difficulty, winner_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(game.id, game.endedAt, game.kind, game.winningScore, game.rounds, game.botDifficulty, game.winnerKey, game.ladder?.level ?? null, game.ladder?.stars ?? null),
+      .bind(game.id, game.endedAt, game.kind, game.winningScore, game.rounds, game.botDifficulty, game.winnerKey),
     ...game.players.map((p) =>
       db
         .prepare(
@@ -130,7 +134,7 @@ function insertStatements(db: D1Like, game: GameRecord): D1Statement[] {
 }
 
 /** Far more than anyone plays in 30 days; only there to stop somebody filling the database. */
-const MAX_GAMES_A_MONTH = { local: 300, practice: 1000 };
+const MAX_A_MONTH = { games: 300, runs: 1000 };
 
 /**
  * Stores a game sent straight from someone's phone. Sending the same scoresheet game again replaces
@@ -142,11 +146,10 @@ export async function saveDeviceGame(db: D1Like, game: GameRecord): Promise<'sav
   const existing = await db.prepare(`SELECT kind FROM games WHERE id = ?`).bind(game.id).all<{ kind: GameKind }>();
   if (existing.results.length) {
     if (existing.results[0].kind !== game.kind) return 'not-allowed';
-    if (game.kind === 'practice') return 'saved'; // already have it: the first answer got lost on the way back
   } else {
     const since = Date.now() - 30 * 24 * 3600_000;
     const count = await db.prepare(`SELECT COUNT(*) AS n FROM games WHERE kind = ? AND ended_at > ?`).bind(game.kind, since).all<{ n: number }>();
-    if (Number(count.results[0]?.n) >= MAX_GAMES_A_MONTH[game.kind]) return 'full';
+    if (Number(count.results[0]?.n) >= MAX_A_MONTH.games) return 'full';
   }
   await db.batch([
     db.prepare(`DELETE FROM game_players WHERE game_id = ?`).bind(game.id),
@@ -161,7 +164,7 @@ export async function saveRun(db: D1Like, run: RunRecord): Promise<'saved' | 'fu
   await ensureSchema(db);
   const since = Date.now() - 30 * 24 * 3600_000;
   const count = await db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE ended_at > ? AND id <> ?`).bind(since, run.id).all<{ n: number }>();
-  if (Number(count.results[0]?.n) >= MAX_GAMES_A_MONTH.practice) return 'full';
+  if (Number(count.results[0]?.n) >= MAX_A_MONTH.runs) return 'full';
   await db
     .prepare(`INSERT OR IGNORE INTO runs (id, ended_at, player_key, kind, name, hands, bosses) VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .bind(run.id, run.endedAt, run.player.key, run.player.kind, run.player.name, run.hands, run.bosses)
@@ -188,7 +191,7 @@ type TotalsRow = {
 
 /**
  * Everyone's stats (family members only: guests and computer players appear in the history but
- * don't get stats), split into online family games, in-person games and practice, plus the most recent games.
+ * don't get stats), split into online and in-person games, plus the best runs and the most recent games.
  */
 export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResponse> {
   await ensureSchema(db);
@@ -257,17 +260,15 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
     for (const stat of COMPARED_STATS) share[stat] += game.totals[stat] / game.seats;
     expected.set(id, share);
 
-    if (row.kind !== 'practice') {
-      const seats = rivalGames[row.kind].get(row.game_id) ?? [];
-      seats.push({ key: row.player_key, place: Number(row.place) });
-      rivalGames[row.kind].set(row.game_id, seats);
-    }
+    const seats = rivalGames[row.kind].get(row.game_id) ?? [];
+    seats.push({ key: row.player_key, place: Number(row.place) });
+    rivalGames[row.kind].set(row.game_id, seats);
   }
   const headToHead = [...tallyHeadToHead('family', rivalGames.family.values()), ...tallyHeadToHead('local', rivalGames.local.values())];
 
   const people = new Map<string, PersonSummary>();
   for (const row of totals.results) {
-    const person = people.get(row.player_key) ?? { key: row.player_key, name: names.get(row.player_key) ?? row.player_key, family: null, practice: null, local: null };
+    const person = people.get(row.player_key) ?? { key: row.player_key, name: names.get(row.player_key) ?? row.player_key, family: null, local: null };
     const streak = streaks.get(`${row.player_key}|${row.kind}`) ?? { best: 0, current: 0 };
     const stats: PersonStats = {
       games: Number(row.games),
@@ -291,49 +292,32 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
     people.set(row.player_key, person);
   }
 
-  // Everyone's stars on the practice ladder: each one is kept once it's been earned.
-  const climbs = await db
-    .prepare(
-      `SELECT DISTINCT p.player_key, g.ladder_level AS level, g.ladder_stars AS stars
-       FROM games g JOIN game_players p ON p.game_id = g.id
-       WHERE g.ladder_stars > 0 AND p.kind = 'family'`
-    )
-    .all<{ player_key: string; level: number; stars: number }>();
-  for (const { player_key, level, stars } of climbs.results) {
-    const person = people.get(player_key);
-    if (!person) continue;
-    const won: number[] = [];
-    won[Number(level) - 1] = Number(stars);
-    person.ladder = addStars(person.ladder ?? [], won);
-  }
-
   // The Run: someone may have played nothing else.
   const runs = await db
     .prepare(`SELECT player_key, MAX(name) AS name, MAX(hands) AS best, COUNT(*) AS runs FROM runs WHERE kind = 'family' GROUP BY player_key`)
     .all<{ player_key: string; name: string; best: number; runs: number }>();
   for (const { player_key, name, best, runs: played } of runs.results) {
-    const person = people.get(player_key) ?? { key: player_key, name, family: null, practice: null, local: null };
+    const person = people.get(player_key) ?? { key: player_key, name, family: null, local: null };
     person.runs = { best: Number(best), runs: Number(played) };
     people.set(player_key, person);
   }
 
   return {
     people: [...people.values()],
-    recent: await readRecent(db, 'family', recentLimit),
-    recentPractice: await readRecent(db, 'practice', recentLimit),
+    recent: await readRecent(db, recentLimit),
     headToHead
   };
 }
 
-/** The latest games: with other people (online or in person), or alone against the computer. */
-async function readRecent(db: D1Like, which: 'family' | 'practice', limit: number): Promise<RecentGame[]> {
+/** The latest games, online or in person. */
+async function readRecent(db: D1Like, limit: number): Promise<RecentGame[]> {
   const games = await db
     .prepare(
-      `SELECT id, ended_at, kind, rounds, winning_score, bot_difficulty, winner_key, ladder_level
-       FROM games WHERE kind ${which === 'practice' ? '=' : '<>'} 'practice' ORDER BY ended_at DESC LIMIT ?`
+      `SELECT id, ended_at, kind, rounds, winning_score, bot_difficulty, winner_key
+       FROM games ORDER BY ended_at DESC LIMIT ?`
     )
     .bind(limit)
-    .all<{ id: string; ended_at: number; kind: GameKind; rounds: number; winning_score: number; bot_difficulty: RecentGame['botDifficulty']; winner_key: string; ladder_level: number | null }>();
+    .all<{ id: string; ended_at: number; kind: GameKind; rounds: number; winning_score: number; bot_difficulty: RecentGame['botDifficulty']; winner_key: string }>();
   const recent: RecentGame[] = games.results.map((g) => ({
     id: g.id,
     endedAt: Number(g.ended_at),
@@ -341,7 +325,6 @@ async function readRecent(db: D1Like, which: 'family' | 'practice', limit: numbe
     rounds: Number(g.rounds),
     winningScore: Number(g.winning_score),
     botDifficulty: g.bot_difficulty ?? null,
-    ...(g.ladder_level && { level: Number(g.ladder_level) }),
     winnerKey: g.winner_key,
     players: []
   }));

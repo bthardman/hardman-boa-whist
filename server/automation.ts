@@ -47,7 +47,7 @@ function isAwaitingBot(room: GameState): boolean {
  */
 export function autoMove(ctx: Ctx, room: GameState): void {
   const idx = room.currentPlayer;
-  // Computer players play at their own skill (on the ladder) or the table's difficulty; an offline person gets sensible, mistake-free moves.
+  // Computer players play at their own skill (in The Run) or the table's difficulty; an offline person gets sensible, mistake-free moves.
   const player = room.players[idx];
   const skill = player?.isBot ? (player.botSkill ?? room.botDifficulty ?? 'medium') : 'medium';
   let move: ReturnType<typeof chooseMove> = null;

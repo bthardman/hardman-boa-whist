@@ -1,4 +1,4 @@
-// Sends finished scoresheet games, and games and runs played offline, to the family's stats. They wait on this device until they get
+// Sends finished scoresheet games and runs to the family's stats. They wait on this device until they get
 // through, so a game that ends somewhere with no signal is saved the next time the app is opened.
 import { writable } from 'svelte/store';
 import type { RunRecord } from '../../shared/run';
@@ -20,7 +20,8 @@ export const localGameStatus = writable<SaveStatus>('saved');
 function read(): Outbox {
   try {
     const box = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (Array.isArray(box?.waiting)) return box;
+    // Practice games used to be sent too, and aren't kept any more.
+    if (Array.isArray(box?.waiting)) return { ...box, waiting: box.waiting.filter((g: { kind?: unknown }) => g?.kind !== 'practice') };
   } catch {
     /* nothing waiting, or storage blocked */
   }
@@ -48,9 +49,9 @@ export function saveLocalGame(game: GameRecord): void {
   void sendWaiting();
 }
 
-/** Saves a finished game or run played offline against the computer (unlike the scoresheet's, it's never corrected). */
-export function saveOfflineGame(game: GameRecord | RunRecord): void {
-  write({ ...box, waiting: [...box.waiting, game].slice(-MAX_WAITING) });
+/** Saves a finished run (unlike a scoresheet, it's never corrected). */
+export function saveFinishedRun(run: RunRecord): void {
+  write({ ...box, waiting: [...box.waiting, run].slice(-MAX_WAITING) });
   void sendWaiting();
 }
 

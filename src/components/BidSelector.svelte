@@ -61,12 +61,17 @@
     font-size: clamp(1.5rem, 5vw, 2.2rem);
     font-weight: 800;
   }
-  .key:hover:not(:disabled) {
-    background: var(--ink);
-    color: var(--ice);
-    box-shadow: 0 3px 0 #04121e;
+  /* Only with a mouse: a finger's last tap leaves the key "hovered", as if it was still chosen. */
+  @media (hover: hover) {
+    .key:hover:not(:disabled) {
+      background: var(--ink);
+      color: var(--ice);
+      box-shadow: 0 3px 0 #04121e;
+    }
   }
   .key:active:not(:disabled) {
+    background: var(--ink);
+    color: var(--ice);
     transform: translateY(3px);
     box-shadow: 0 0 0 #04121e;
   }

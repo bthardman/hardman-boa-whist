@@ -2,14 +2,13 @@
 // API on Cloudflare Pages (which stores them in D1) and the app (which shows them).
 import type { BotDifficulty, GameSpeed } from './types.ts';
 import { isFamilyFace, profileIdOf } from './players.ts';
-import { ALL_STARS, isLevel, type LadderStars } from './ladder.ts';
 import { BOSS_EVERY, type RunRecord, type RunTotals } from './run.ts';
 
 /**
- * 'family': two or more people online (computer players allowed). 'practice': one person against the
- * computer. 'local': played in person with real cards and scored on the scoresheet.
+ * 'family': two or more people online. 'local': played in person with real cards and scored on the
+ * scoresheet. Practice games aren't kept, except how long people last in The Run (see shared/run.ts).
  */
-export type GameKind = 'family' | 'practice' | 'local';
+export type GameKind = 'family' | 'local';
 export type RecordPlayerKind = 'family' | 'guest' | 'bot';
 
 export type GameRecordPlayer = {
@@ -50,8 +49,6 @@ export type GameRecord = {
   rounds: number;
   /** Set when computer players took part. */
   botDifficulty: BotDifficulty | null;
-  /** A practice game on the ladder: the level, and the stars it earned (see shared/ladder.ts). */
-  ladder?: { level: number; stars: number };
   winnerKey: string;
   players: GameRecordPlayer[];
 };
@@ -79,7 +76,7 @@ export type PersonStats = {
 };
 
 /** `name` is the one they played under most recently. */
-export type PersonSummary = { key: string; name: string; /** Their stars on each level of the practice ladder. */ ladder?: LadderStars; runs?: RunTotals } & Record<GameKind, PersonStats | null>;
+export type PersonSummary = { key: string; name: string; runs?: RunTotals } & Record<GameKind, PersonStats | null>;
 
 export type RecentGame = {
   id: string;
@@ -88,17 +85,14 @@ export type RecentGame = {
   rounds: number;
   winningScore: number;
   botDifficulty: BotDifficulty | null;
-  /** Which level, if it was on the practice ladder. */
-  level?: number;
   winnerKey: string;
   players: { key: string; kind: RecordPlayerKind; name: string; score: number; place: number }[];
 };
 
 /** Two family members' record against each other, online or in person (higher place wins). */
-export type HeadToHead = { kind: 'family' | 'local'; a: string; b: string; aWins: number; bWins: number; ties: number };
+export type HeadToHead = { kind: GameKind; a: string; b: string; aWins: number; bWins: number; ties: number };
 
-/** `recent`: games with other people. `recentPractice`: ones played alone against the computer. */
-export type StatsResponse = { people: PersonSummary[]; recent: RecentGame[]; recentPractice: RecentGame[]; headToHead: HeadToHead[] };
+export type StatsResponse = { people: PersonSummary[]; recent: RecentGame[]; headToHead: HeadToHead[] };
 
 /** Bids run from 0 to the hand size. */
 export const BID_SLOTS = 8;
@@ -172,11 +166,9 @@ export function parseGameRecord(body: unknown): GameRecord | null {
   if (!body || typeof body !== 'object') return null;
   const r = body as Record<string, unknown>;
   if (!isText(r.id, 64) || !isInt(r.endedAt, 1_600_000_000_000, 4_000_000_000_000)) return null;
-  if (r.kind !== 'family' && r.kind !== 'practice' && r.kind !== 'local') return null;
+  if (r.kind !== 'family' && r.kind !== 'local') return null;
   if (!isInt(r.winningScore, 1, 20) || !isInt(r.rounds, 1, 500) || !isText(r.winnerKey, 60)) return null;
   if (r.botDifficulty !== null && r.botDifficulty !== 'easy' && r.botDifficulty !== 'medium' && r.botDifficulty !== 'hard') return null;
-  const ladder = r.ladder as { level?: unknown; stars?: unknown } | null | undefined;
-  if (ladder && (r.kind !== 'practice' || !isLevel(ladder.level) || !isInt(ladder.stars, 0, ALL_STARS))) return null;
   if (!Array.isArray(r.players) || r.players.length < 2 || r.players.length > 7) return null;
   const players: GameRecordPlayer[] = [];
   for (const raw of r.players) {
@@ -220,7 +212,6 @@ export function parseGameRecord(body: unknown): GameRecord | null {
     winningScore: r.winningScore,
     rounds: r.rounds,
     botDifficulty: r.botDifficulty as BotDifficulty | null,
-    ...(ladder && { ladder: { level: ladder.level as number, stars: ladder.stars as number } }),
     winnerKey: r.winnerKey,
     players
   };
@@ -229,17 +220,14 @@ export function parseGameRecord(body: unknown): GameRecord | null {
 const DEVICE_GAME_MAX_AGE_MS = 60 * 24 * 3600_000;
 
 /**
- * Checks a game sent straight from someone's phone: one scored on the scoresheet (only family members
- * and guests), or one played offline (one person, the rest computer players). Recent, with nobody twice.
+ * Checks a game sent straight from someone's phone: one scored on the scoresheet, with only family
+ * members and guests. Recent, with nobody twice.
  */
 export function parseDeviceGame(body: unknown, now: number): GameRecord | null {
   const game = parseGameRecord(body);
-  if (!game || game.kind === 'family') return null;
+  if (!game || game.kind !== 'local' || game.botDifficulty) return null;
   if (game.endedAt > now + 10 * 60_000 || game.endedAt < now - DEVICE_GAME_MAX_AGE_MS) return null;
-  const people = game.players.filter((p) => p.kind !== 'bot').length;
-  const rightTable = game.kind === 'local' ? people === game.players.length && !game.botDifficulty : people === 1 && !!game.botDifficulty;
-  if (!rightTable) return null;
-  const known = game.players.every((p) => (p.kind === 'family' ? isFamilyFace(p.key) || !!profileIdOf(p.key) : p.key.startsWith(`${p.kind}:`)));
+  const known = game.players.every((p) => (p.kind === 'family' ? isFamilyFace(p.key) || !!profileIdOf(p.key) : p.kind === 'guest' && p.key.startsWith('guest:')));
   const keys = new Set(game.players.map((p) => p.key));
   return known && keys.size === game.players.length && keys.has(game.winnerKey) ? game : null;
 }

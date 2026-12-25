@@ -3,16 +3,16 @@
 // pretend connection instead of the internet, so the rules and the computer players are identical.
 import type { Server, Socket } from 'socket.io';
 import { FAMILY_ROOM_ID } from '../../shared/players.ts';
-import type { GameRecord } from '../../shared/stats.ts';
 import { computersFor, newRun, type RunRecord } from '../../shared/run.ts';
 import { createContext, type SocketData, type Timings } from '../../server/context.ts';
 import { pauseGames, resumeGame } from '../../server/flow.ts';
 import { registerSocketHandlers } from '../../server/handlers.ts';
 import { addBot } from '../../server/tables.ts';
-import { LEVELS } from '../../shared/ladder.ts';
 import { ME, type SavedOffline, type SoloSetup } from './saved.ts';
 
 const DEFAULT_SETUP: SoloSetup = { computers: 3, difficulty: 'medium', winningScore: 5, gameSpeed: 'normal' };
+/** Shorter than online: there's nobody else who needs time to look. */
+const TRICK_PAUSE_MS = 3_000;
 
 export type OfflineEngineOptions = {
   saved?: SavedOffline | null;
@@ -22,8 +22,8 @@ export type OfflineEngineOptions = {
   send: (event: string, data: unknown) => void;
   /** Called after every change with everything needed to carry on later (as JSON). */
   save: (saved: string) => void;
-  /** A game has just been won. */
-  finished: (game: GameRecord | RunRecord) => void;
+  /** A run is over. (Other practice games aren't kept.) */
+  finished: (run: RunRecord) => void;
   timings?: Partial<Timings>;
 };
 
@@ -61,8 +61,7 @@ export function createOfflineEngine({ saved, setup = DEFAULT_SETUP, send, save, 
     })
   };
 
-  const ctx = createContext(io as unknown as Server, () => ME, timings);
-  ctx.reportGame = finished;
+  const ctx = createContext(io as unknown as Server, () => ME, { trickPauseMs: TRICK_PAUSE_MS, ...timings });
   ctx.reportRun = finished;
   ctx.computers = true;
 
@@ -97,9 +96,8 @@ export function createOfflineEngine({ saved, setup = DEFAULT_SETUP, send, save, 
     table.botDifficulty = setup.difficulty;
     table.winningScore = setup.winningScore;
     table.gameSpeed = setup.gameSpeed;
-    if (setup.level) table.ladder = { level: setup.level };
     if (setup.run) table.run = newRun();
-    const skills = setup.run ? computersFor(1) : setup.level ? LEVELS[setup.level - 1].computers : [];
+    const skills = setup.run ? computersFor(1) : [];
     for (let i = 0; i < setup.computers; i++) addBot(table, skills[i]);
   }
   ctx.rooms.allRooms().forEach((room) => resumeGame(ctx, room));

@@ -419,7 +419,7 @@ describe('game server', () => {
     }
   }, FULL_GAME_TIMEOUT_MS);
 
-  it('reports a solo game against the computer as practice', async () => {
+  it('keeps no record of a solo game against the computer', async () => {
     const records: GameRecord[] = [];
     const { url } = await startServer({ ...FAST, reportGame: (r) => records.push(r) });
     const brad = await device(url);
@@ -431,9 +431,7 @@ describe('game server', () => {
     autoPlay(brad);
     brad.emit('start_game', { roomId: FAMILY_ROOM_ID });
     await brad.until((st) => st.state === 'winner', 'the end of the practice game', FULL_GAME_TIMEOUT_MS - 1000);
-    expect(records).toHaveLength(1);
-    expect(records[0]).toMatchObject({ kind: 'practice', botDifficulty: 'medium' });
-    expect(records[0].players.map((p) => p.key)).toEqual(['brad', 'bot:Player 2']);
+    expect(records).toEqual([]);
   }, FULL_GAME_TIMEOUT_MS);
 
   it('seats people with their own profile, once each, and shows their jumps to everyone', async () => {
@@ -483,14 +481,18 @@ describe('game server', () => {
     const { url } = await startServer({ ...FAST, reportGame: (r) => records.push(r) });
     const id = randomUUID();
     const sam = await device(url);
+    const brad = await device(url);
     sam.emit('join_as_profile', { roomId: FAMILY_ROOM_ID, id, name: 'Sam' });
-    sam.emit('add_bot', { roomId: FAMILY_ROOM_ID });
+    await sam.until((s) => s.players.some((p) => p.profile));
+    brad.emit('select_avatar', { roomId: FAMILY_ROOM_ID, avatarChoice: 'brad' });
+    await seatedAs(brad, 'brad');
     sam.emit('set_winning_score', { roomId: FAMILY_ROOM_ID, winningScore: 1 });
-    await sam.until((s) => s.winningScore === 1 && s.players.some((p) => p.isBot) && s.players.some((p) => p.profile));
+    await sam.until((s) => s.winningScore === 1 && s.players.some((p) => p.selectedAvatar === 'brad'));
     autoPlay(sam);
+    autoPlay(brad);
     sam.emit('start_game', { roomId: FAMILY_ROOM_ID });
     await sam.until((s) => s.state === 'winner', 'the end of the game', FULL_GAME_TIMEOUT_MS - 1000);
-    expect(records[0].players[0]).toMatchObject({ key: `profile:${id}`, kind: 'family', name: 'Sam' });
+    expect(records[0].players.find((p) => p.name === 'Sam')).toMatchObject({ key: `profile:${id}`, kind: 'family' });
   }, FULL_GAME_TIMEOUT_MS);
 
   it.skipIf(!localStats)('stores finished games in the stats API and serves them back through /api/stats', async () => {

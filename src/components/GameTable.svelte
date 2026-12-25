@@ -7,9 +7,9 @@
   import { displayName } from '../../shared/players';
   import { getPlayerHeadUrl } from '../avatarUtils';
   import { avatarFrame } from '../utils/avatarFrame';
-  import { REACHED, REACH_EASING, dealFlights, isCalm, jump, newId, type Flight, type Point } from '../utils/characterMotion';
+  import { REACHED, REACH_EASING, dealFlights, isCalm, jump, newId, type Flight, type Point, type Saying } from '../utils/characterMotion';
   import { SUIT_SYMBOL, TRICKS_PER_ROUND, bidInTrouble, calculateTrickWinner, isRedSuit } from '../utils/gameUtils';
-  import { FIGURE, layoutTable, type TableLayout } from '../utils/tableLayout';
+  import { FIGURE, RIM, layoutTable, type TableLayout } from '../utils/tableLayout';
   import Bubble from './Bubble.svelte';
   import Card from './Card.svelte';
   import Figure from './Figure.svelte';
@@ -19,7 +19,7 @@
   import Icon from './ui/Icon.svelte';
 
   export let state: GameState;
-  /** It's your turn to bid: the bid panel takes the place of the cards. */
+  /** It's your turn to bid: the bid panel lies over the table, and everything stays where it was. */
   export let bidding = false;
   /** Everyone but you, clockwise from the person after you. */
   export let others: Player[];
@@ -31,12 +31,14 @@
   /** Anyone who's already played to this trick, or already bid. */
   export let done: (p: Player) => boolean = () => false;
   export let cheering: (p: Player) => boolean = () => false;
-  export let sayings: Record<string, { emoji?: string; text: string }> = {};
+  export let sayings: Record<string, Saying> = {};
   /** Cards you've peeked at, by whose hand they're in. */
   export let seen: Record<string, OwnedCard> = {};
   /** The largest the played cards may be. */
   export let cardMax = 96;
   export let textScale = 1;
+  /** How far below the table the bid panel may go. */
+  export let panelDrop = 0;
   /** Bigger for a slow game, smaller for a fast one. */
   export let pace = 1;
   /** Whose arm is out over the table, so your own character's arm isn't also at its side. */
@@ -56,50 +58,36 @@
   let width = 0;
   let height = 0;
   let labelHeight = 50;
-  let panelWidth = 0;
-  let panelHeight = 0;
-  /** Room for everyone's faces above the bid panel, which scrolls if it has to. */
-  $: panelMax = Math.max(120, height - labelHeight - 48);
 
-  const OVERLAP = 0.72; // how much of each card shows
   const RATIO = 243 / 167;
-  const rowWidth = (card: number, n: number) => card * (1 + OVERLAP * (n - 1));
+  /** How much of each card shows. Where it's narrow they're tucked under each other a bit more, rather than made smaller. */
+  const showing = (card: number, n: number, room: number) => (n < 2 ? 1 : Math.min(0.72, Math.max(0.52, (room / card - 1) / (n - 1))));
+  /** Room for a card's slight tilt, and the ring round the one that's winning. */
+  const spare = (card: number) => 10 + card * 0.08;
   /** The cards, the head of whoever played each one, and a line saying what was led. */
   const rowHeight = (card: number) => card * RATIO + 10 + card * 0.24 + 34 * textScale;
 
   /** The cards come first: they give up a little size to make people easy to see, and more only if there'd be no room for them at all. */
-  function arrange(w: number, h: number, people: number, label: number, labelWidth: number, panel: { width: number; height: number } | null, largest: number, n: number): { card: number; layout: TableLayout } {
-    let card = Math.min(largest, (w - 14) / rowWidth(1, n));
-    if (panel) return { card, layout: layoutTable({ width: w, height: h, people, label, labelWidth, centre: panel }) };
-    let best: { card: number; layout: TableLayout } | null = null;
-    for (; ; card *= 0.94) {
-      const layout = layoutTable({ width: w, height: h, people, label, labelWidth, centre: { width: rowWidth(card, n), height: rowHeight(card) } });
-      if (!best || layout.person > best.layout.person + 3) best = { card, layout };
+  function arrange(w: number, h: number, people: number, label: number, labelWidth: number, largest: number, n: number): Plan {
+    let best: Plan | null = null;
+    for (let card = largest; ; card *= 0.94) {
+      const step = showing(card, n, w - 2 * RIM - spare(card) - 12);
+      const centre = { width: card * (1 + step * (n - 1)) + spare(card), height: rowHeight(card), cards: 10 + card * RATIO + spare(card) / 2 };
+      const layout = layoutTable({ width: w, height: h, people, label, labelWidth, centre });
+      if (centre.width <= w - 2 * RIM && (!best || layout.person > best.layout.person + 3)) best = { card, step, layout };
       const enough = card > largest * 0.84 ? 76 : 46;
-      if (layout.person >= Math.min(enough, w / 7.5) || card < 40) return best;
+      if (best && (layout.person >= Math.min(enough, w / 7.5) || card < 40)) return best;
     }
   }
   // Only worked out again when something about the space changes, not with every card played.
-  let plan: ReturnType<typeof arrange> | null = null;
+  type Plan = { card: number; step: number; layout: TableLayout };
+  let plan: Plan | null = null;
   let planned = '';
-  $: panel = bidding ? { width: Math.min(panelWidth, width), height: Math.min(panelHeight, panelMax) } : null;
-  $: plans(JSON.stringify([width, height, others.length, labelHeight, textScale, panel, cardMax, seats]));
+  $: plans(JSON.stringify([width, height, others.length, labelHeight, textScale, cardMax, seats]));
   function plans(space: string) {
     if (space === planned) return;
     planned = space;
-    plan = width > 60 && height > 60 && others.length ? arrange(width, height, others.length, labelHeight, 66 * textScale, panel, cardMax, seats) : null;
-  }
-
-  /** The bid panel's own size, before any scrolling. */
-  function panelSize(node: HTMLElement) {
-    const measure = () => {
-      const panel = node.querySelector<HTMLElement>('.bid-panel');
-      if (panel) [panelWidth, panelHeight] = [panel.offsetWidth, panel.offsetHeight];
-    };
-    const watch = new ResizeObserver(measure);
-    watch.observe(node);
-    measure();
-    return { destroy: () => watch.disconnect() };
+    plan = width > 60 && height > 60 && others.length ? arrange(width, height, others.length, labelHeight, 66 * textScale, cardMax, seats) : null;
   }
 
   let root: HTMLElement;
@@ -118,8 +106,8 @@
     const from = root.getBoundingClientRect();
     return [mine.left - from.left + mine.width / 2, mine.top - from.top + mine.height * 0.72];
   }
-  const cardSpot = (card: number, layout: TableLayout, i: number, n: number): Point => [
-    layout.centre.x + (i - (n - 1) / 2) * card * OVERLAP,
+  const cardSpot = ({ card, step, layout }: Plan, i: number, n: number): Point => [
+    layout.centre.x + (i - (n - 1) / 2) * card * step,
     layout.centre.top + 10 + (card * RATIO) / 2
   ];
   const tilt = (i: number) => ((i * 47) % 7) - 3;
@@ -162,10 +150,10 @@
     const fresh = now.slice(sameTrick ? had.length : 0);
     arriving = new Set(fresh.map((c) => c.card.id));
     if (fresh.length) {
-      const { card, layout } = plan;
+      const at = plan;
       setArms([
         ...arms,
-        ...fresh.map((c): Arm => ({ id: newId(), key: c.playerId, from: shoulderOf(c.playerId), to: cardSpot(card, layout, now.indexOf(c), seats), ms: REACH_MS * pace }))
+        ...fresh.map((c): Arm => ({ id: newId(), key: c.playerId, from: shoulderOf(c.playerId), to: cardSpot(at, now.indexOf(c), seats), ms: REACH_MS * pace }))
       ]);
     }
     if (!sameTrick && had.length === seats) grab(had);
@@ -178,8 +166,7 @@
     if (!by) return;
     const id = newId();
     taken = { id, cards, by };
-    const { card, layout } = plan;
-    setArms([...arms, { id: newId(), key: by, from: shoulderOf(by), to: [layout.centre.x, cardSpot(card, layout, 0, 1)[1]], ms: GRAB_MS * pace }]);
+    setArms([...arms, { id: newId(), key: by, from: shoulderOf(by), to: cardSpot(plan, 0, 1), ms: GRAB_MS * pace }]);
     later(() => taken?.id === id && (taken = null), GRAB_MS * pace);
     later(() => jump(characters[by], 0.6), GRAB_MS * pace * 0.8);
   }
@@ -237,7 +224,7 @@
     return state.state === 'bidding' ? `${name} bid ${p.bid}` : `${name}: won ${p.tricksWon} of ${p.bid} bid`;
   }
   /** Under their chin, unless that would cover the cards. */
-  const sayTop = (chin: number, cards: number) => (trick.length && !bidding ? Math.min(chin, cards - 46 * textScale) : chin);
+  const sayTop = (chin: number, cards: number) => (trick.length ? Math.min(chin, cards - 46 * textScale) : chin);
   /** Bubbles stay on screen even for someone at the edge; the tail still points at them. */
   function bubbleShift(x: number, text: string): number {
     const half = (text.length * 8.5 + 44) * textScale * 0.5;
@@ -296,7 +283,7 @@
       <div class="cards" style="--card-w: {card}px">
         {#each trick as played, i (played.card.id)}
           {@const owner = state.players.find((p) => p.playerId === played.playerId)}
-          {@const at = cardSpot(card, layout, i, seats)}
+          {@const at = cardSpot(plan, i, seats)}
           <div class="slot" style="transform: {placed(at, i, i === winning ? 10 : 0)}; z-index: {i === winning ? 9 : i}" use:put={{ id: played.card.id, by: played.playerId, spot: at, i }}>
             <div class="played" class:winning={i === winning} class:losing={resolving && i !== winning} class:behind={!resolving && i !== winning}>
               <Card ownedCard={played} />
@@ -306,7 +293,7 @@
         {/each}
         {#if taken}
           {#each taken.cards as c, i (`${taken.id}-${c.card.id}`)}
-            <div class="slot" use:pulled={{ by: taken.by, spot: cardSpot(card, layout, i, seats), middle: cardSpot(card, layout, 0, 1), i }} aria-hidden="true">
+            <div class="slot" use:pulled={{ by: taken.by, spot: cardSpot(plan, i, seats), middle: cardSpot(plan, 0, 1), i }} aria-hidden="true">
               <Card ownedCard={c} />
             </div>
           {/each}
@@ -330,7 +317,7 @@
       {#if sayings[p.playerId]}
         {@const says = sayings[p.playerId]}
         {@const shift = bubbleShift(spots[i].x, says.text)}
-        {#key says}
+        {#key says.id}
           <div class="says" style="left: {spots[i].x + shift}px; top: {sayTop(spots[i].y + labelHeight + layout.person * 0.98, centre.top)}px; --tail: {-shift}px"><Bubble emoji={says.emoji} text={says.text} /></div>
         {/key}
       {/if}
@@ -338,15 +325,13 @@
   {/if}
 
   {#if bidding}
-    <div class="panel" style="left: {width / 2}px; top: {plan?.layout.centre.top ?? 0}px; max-height: {panelMax}px" class:ready={!!plan && panelHeight > 0}>
-      <div class="natural" use:panelSize><slot name="panel" /></div>
-    </div>
+    <div class="panel" style="--drop: {panelDrop}px"><slot name="panel" /></div>
   {/if}
 </div>
 
 <style>
   .game-table {
-    /* Registered as a length in theme.css, so people grow and shrink smoothly when the bid panel comes and goes. */
+    /* Registered as a length in theme.css, so people grow and shrink smoothly when the space changes. */
     transition: --person 420ms var(--ease-out);
     --w: var(--person);
     position: relative;
@@ -579,25 +564,20 @@
     transform: translateX(-50%);
     pointer-events: none;
   }
+  /* At the bottom, so as many faces as possible stay in view above it. */
   .panel {
     position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--drop) * -1);
     z-index: 40;
-    width: 100%;
-    transform: translateX(-50%);
-    overflow-y: auto;
-    visibility: hidden;
-    pointer-events: none;
-  }
-  .panel.ready {
-    visibility: visible;
-  }
-  .natural {
     display: grid;
     justify-items: center;
-    width: 100%;
+    max-height: calc(100% + var(--drop));
+    overflow-y: auto;
     pointer-events: none;
   }
-  .natural > :global(*) {
+  .panel > :global(*) {
     pointer-events: auto;
   }
 </style>

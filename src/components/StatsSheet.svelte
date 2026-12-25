@@ -1,14 +1,14 @@
 <script lang="ts">
-  // Everyone's stats (family games and practice kept apart) and the recent games.
+  // Everyone's stats, how long they've lasted in The Run, and the recent games.
   import { createEventDispatcher, onMount } from 'svelte';
   import { BADGE_MIN_ROUNDS, badgesFor, usualBid, type BadgeId, type GameKind, type PersonStats, type StatsResponse } from '../../shared/stats';
-  import { countStars, levelReached } from '../../shared/ladder';
   import { pictureForKey } from '../avatarUtils';
   import { profiles } from '../utils/profiles';
   import { profileIdOf } from '../../shared/players';
   import { fetchStats } from '../utils/statsApi';
   import RecentGames from './RecentGames.svelte';
   import Icon from './ui/Icon.svelte';
+  import ShareButton from './ui/ShareButton.svelte';
 
   const dispatch = createEventDispatcher<{ close: void }>();
   /** Family stats and rivals: online games, or ones played in person and scored on the scoresheet. */
@@ -18,11 +18,11 @@
     { value: 'local', label: 'In person' }
   ] as const;
 
-  type Tab = 'family' | 'rivals' | 'practice' | 'recent';
+  type Tab = 'family' | 'rivals' | 'run' | 'recent';
   const tabs: { value: Tab; label: string }[] = [
     { value: 'family', label: 'Family' },
     { value: 'rivals', label: 'Rivals' },
-    { value: 'practice', label: 'Practice' },
+    { value: 'run', label: 'The Run' },
     { value: 'recent', label: 'Recent' }
   ];
   const BADGE_ICONS: Record<BadgeId, string> = {
@@ -51,11 +51,6 @@
     $profiles.find((p) => p.id === (profileIdOf(key) ?? key))?.name ?? data?.people.find((p) => p.key === key)?.name ?? key;
   $: personPicture = (key: string) => pictureForKey(key, personName(key), $profiles);
 
-  /** On the Practice tab: where they are on the ladder. */
-  function climb(key: string): string {
-    const stars = tab === 'practice' ? data?.people.find((p) => p.key === key)?.ladder : undefined;
-    return stars ? ` · Level\u00A0${levelReached(stars)}\u00A0·\u00A0${countStars(stars)}★` : '';
-  }
   const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : '–');
   const winRate = (s: PersonStats) => (s.games ? s.wins / s.games : 0);
   /** Most wins first, then the best win rate, then the most games. */
@@ -67,7 +62,7 @@
       })
       .sort((a, b) => b.s.wins - a.s.wins || winRate(b.s) - winRate(a.s) || b.s.games - a.s.games);
   }
-  $: rows = data && (tab === 'family' || tab === 'practice') ? ranked(data, tab === 'family' ? where : tab) : [];
+  $: rows = data && tab === 'family' ? ranked(data, where) : [];
   /** Head-to-head pairs, most games together first. */
   $: rivals = (data?.headToHead ?? [])
     .filter((r) => r.kind === where)
@@ -75,6 +70,24 @@
 
   /** The Run: the longest first. */
   $: runners = (data?.people ?? []).flatMap((p) => (p.runs ? [{ key: p.key, ...p.runs }] : [])).sort((a, b) => b.best - a.best || a.runs - b.runs);
+
+  /** The list on screen, as a picture to send to people. */
+  $: card =
+    tab === 'run' && runners.length
+      ? {
+          title: 'The Run',
+          subtitle: 'Most hands lasted',
+          heroes: [],
+          rows: runners.slice(0, 10).map((r, i) => ({ picture: personPicture(r.key), name: personName(r.key), value: `${r.best} ${r.best === 1 ? 'hand' : 'hands'}`, first: !i }))
+        }
+      : rows.length
+        ? {
+            title: 'Family stats',
+            subtitle: where === 'local' ? 'Games played in person' : 'Games played online',
+            heroes: [],
+            rows: rows.slice(0, 10).map(({ key, s }, i) => ({ picture: personPicture(key), name: personName(key), value: `${s.wins} ${s.wins === 1 ? 'win' : 'wins'} of ${s.games}`, first: !i }))
+          }
+        : null;
 
   function close() {
     dispatch('close');
@@ -142,13 +155,8 @@
           {/each}
         </ol>
       {/if}
-    {:else if !rows.length && !(tab === 'practice' && runners.length)}
-      <p class="note">
-        {tab === 'practice' ? 'No practice games yet. Press Play when you’re on your own at the table.' : where === 'local' ? 'No in-person games yet. Playing with real cards? Keep score on the Scoresheet and finished games show up here.' : 'No online family games yet. Finish a game and it shows up here.'}
-      </p>
-    {:else}
-      {#if tab === 'practice' && runners.length}
-        <h4 class="first">The Run: longest</h4>
+    {:else if tab === 'run'}
+      {#if runners.length}
         <ol class="runners">
           {#each runners as r (r.key)}
             <li>
@@ -159,8 +167,14 @@
             </li>
           {/each}
         </ol>
-        {#if rows.length}<h4>Games</h4>{/if}
+      {:else}
+        <p class="note">No runs yet. Press Play when you’re on your own at the table, and see how many hands you can last.</p>
       {/if}
+    {:else if !rows.length}
+      <p class="note">
+        {where === 'local' ? 'No in-person games yet. Playing with real cards? Keep score on the Scoresheet and finished games show up here.' : 'No online family games yet. Finish a game and it shows up here.'}
+      </p>
+    {:else}
       <ol class="people">
         {#each rows as { key, s }, i (key)}
           {@const badges = badgesFor(s)}
@@ -171,7 +185,7 @@
               <img src={personPicture(key)} alt="" />
               <span class="who">
                 <strong>{personName(key)}</strong>
-                <span class="sub">{s.wins} {s.wins === 1 ? 'win' : 'wins'} · {s.games} {s.games === 1 ? 'game' : 'games'}{climb(key)}</span>
+                <span class="sub">{s.wins} {s.wins === 1 ? 'win' : 'wins'} · {s.games} {s.games === 1 ? 'game' : 'games'}</span>
               </span>
               <span class="headline">
                 <span class="big num">{pct(s.wins, s.games)}</span>
@@ -202,24 +216,15 @@
           </li>
         {/each}
       </ol>
-      {#if tab === 'practice' && data.recentPractice?.length}
-        <h4>Latest practice games</h4>
-        <RecentGames games={data.recentPractice} />
-      {/if}
     {/if}
+    {#if card}<div class="send"><ShareButton {card} /></div>{/if}
   </div>
 </div>
 
 <style>
-  h4 {
-    margin: 1.1rem 0 0.5rem;
-    font-family: var(--font-display);
-    font-weight: 800;
-    font-size: 1.25rem;
-    line-height: 1;
-  }
-  h4.first {
-    margin-top: 0;
+  .send {
+    display: grid;
+    margin-top: 0.9rem;
   }
   .runners {
     display: grid;

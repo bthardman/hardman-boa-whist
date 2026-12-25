@@ -31,6 +31,9 @@ export type Flight = { id: number; from: Point; to: Point; delay: number; ms: nu
 let nextId = 0;
 export const newId = (): number => nextId++;
 
+/** Something said in a speech bubble. A new `id` pops up a new bubble; anything else leaves it be. */
+export type Saying = { id: number; emoji?: string; text: string };
+
 /** Every card in the hand, dealt one at a time round the table, starting with the person after the dealer. */
 export function dealFlights(shoulders: Point[], dealer: number, each: number): Flight[] {
   const n = shoulders.length;

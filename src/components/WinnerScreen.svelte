@@ -2,19 +2,17 @@
   import { gameState, localPlayer, roomId } from '../store';
   import { socket } from '../socket';
   import { page } from '../utils/pages';
-  import { localGameStatus } from '../utils/localGames';
-  import { getPlayerAvatarUrl } from '../avatarUtils';
+  import { getPlayerAvatarUrl, getPlayerHeadUrl } from '../avatarUtils';
+  import { avatarFrame } from '../utils/avatarFrame';
   import { displayName } from '../../shared/players';
-  import { LEVELS, goalsOf, hasStar } from '../../shared/ladder';
-  import { setupForLevel } from '../offline/saved';
-  import { ladderStars } from '../utils/ladder';
-  import { me, statsKeyOf } from '../utils/me';
-  import { playSolo } from '../utils/pages';
   import { registerErrorHandler } from '../utils/socketHandlers';
   import { showToast } from '../utils/toast';
   import { onMount, onDestroy } from 'svelte';
   import { soundEffects } from '../utils/soundEffects';
+  import Confetti from './Confetti.svelte';
+  import Figure from './Figure.svelte';
   import Icon from './ui/Icon.svelte';
+  import ShareButton from './ui/ShareButton.svelte';
   import StatsSheet from './StatsSheet.svelte';
 
   let statsOpen = false;
@@ -42,22 +40,19 @@
   // Shared places for ties: 3, 2, 2, 0 -> 1st, 2nd, 2nd, 4th.
   $: places = standings.map((s) => standings.findIndex((o) => o.score === s.score) + 1);
 
-  // On the ladder: the stars for this level, and straight on to the next.
-  $: level = state?.ladder?.level;
-  $: earned = state?.ladder?.stars ?? 0;
-  /** Stars from this game and any before it. */
-  $: kept = level ? earned | ($me ? ($ladderStars[statsKeyOf($me)]?.[level - 1] ?? 0) : 0) : 0;
-  $: goals = level ? goalsOf(level) : [];
-  $: stillToGet = goals.find((g) => !hasStar(kept, g.star));
-  $: nextLevel = level && youWon && level < LEVELS.length ? level + 1 : level;
-  function playLevel() {
-    if (nextLevel) playSolo(setupForLevel(nextLevel, state?.gameSpeed ?? 'normal'));
-  }
-  function leave() {
-    if (level) socket.emit('cancel_game', { roomId: $roomId }); // nothing to lose, so no need to ask
-    else confirmMode = 'lobby';
-  }
+  $: card = winner &&
+    state && {
+      title: `${winnerName} wins!`,
+      subtitle: `First to ${state.winningScore ?? 5} · ${state.roundNumber} ${state.roundNumber === 1 ? 'round' : 'rounds'}${$page === 'offline' ? ' · Practice' : ''}`,
+      heroes: [getPlayerHeadUrl(winner)],
+      rows: standings.map(({ player, score }, i) => ({ picture: getPlayerAvatarUrl(player), name: displayName(player), value: String(score), first: places[i] === 1 }))
+    };
 
+  /** Online it affects everybody, so it checks first. */
+  function ask(mode: 'rematch' | 'lobby') {
+    confirmMode = mode;
+    if ($page === 'offline') confirm();
+  }
   function confirm() {
     if (!state || !confirmMode) return;
     if (confirmMode === 'rematch') {
@@ -73,27 +68,13 @@
 </script>
 
 <div class="winner-screen">
+  <Confetti />
   <div class="content">
     {#if winner}
       <section class="hero" aria-labelledby="winner-title">
-        <div class="crown"><Icon name="crown" size={44} /></div>
-        <div class="portrait">
-          <img class="avatar" src={getPlayerAvatarUrl(winner)} alt="" />
-        </div>
+        <div class="stage"><Figure head={getPlayerHeadUrl(winner, $avatarFrame)} dancing crown /></div>
         <h1 id="winner-title">{youWon ? 'You win!' : `${winnerName} wins!`}</h1>
-        <p class="sub">{#if level}Level {level}{youWon ? ' beaten' : ''} · {/if}After {state?.roundNumber} {state?.roundNumber === 1 ? 'round' : 'rounds'}</p>
-        {#if level}
-          <div class="stars" role="img" aria-label="{goals.filter((g) => hasStar(kept, g.star)).length} of 3 stars">
-            {#each goals as goal, i}
-              <span class:got={hasStar(kept, goal.star)} class:now={hasStar(earned, goal.star)} style="--i: {i}"><Icon name="star" size={34} /></span>
-            {/each}
-          </div>
-          {#if youWon && level === LEVELS.length}
-            <p class="sub">That's the whole ladder!</p>
-          {:else if youWon && stillToGet}
-            <p class="sub">Next star here: {stillToGet.text}</p>
-          {/if}
-        {/if}
+        <p class="sub">After {state?.roundNumber} {state?.roundNumber === 1 ? 'round' : 'rounds'}</p>
       </section>
     {/if}
 
@@ -109,24 +90,19 @@
     </ol>
 
     <div class="actions">
-      {#if level}
-        <button class="btn btn-primary" type="button" data-no-button-sound="true" on:click={playLevel}>{nextLevel !== level ? `Level ${nextLevel}` : youWon ? 'Play again' : 'Try again'}</button>
-      {:else}
-        <button class="btn btn-primary" type="button" on:click={() => (confirmMode = 'rematch')}>Play again</button>
-      {/if}
-      <button class="btn btn-ghost" type="button" on:click={leave}>Back to lobby</button>
-      {#if $page === 'offline' && ($localGameStatus === 'waiting' || $localGameStatus === 'saving')}
-        <p class="stats-note">This game goes into your Practice stats when you're back online.</p>
-      {:else}
+      <button class="btn btn-primary" type="button" on:click={() => ask('rematch')}>Play again</button>
+      <button class="btn btn-ghost" type="button" on:click={() => ask('lobby')}>Back to lobby</button>
+      {#if card}<ShareButton {card} />{/if}
+      {#if $page !== 'offline'}
         <button class="stats-link" type="button" on:click={() => (statsOpen = true)}>
-          <Icon name="trophy" size={18} /> See everyone's stats
+          <Icon name="trophy" size={18} /> Stats
         </button>
       {/if}
     </div>
   </div>
 
   {#if statsOpen}
-    <StatsSheet tab={$page === 'offline' ? 'practice' : 'family'} on:close={() => (statsOpen = false)} />
+    <StatsSheet on:close={() => (statsOpen = false)} />
   {/if}
 
   {#if confirmMode}
@@ -171,35 +147,23 @@
     justify-items: center;
     text-align: center;
   }
-  .crown {
-    color: #ffd36b;
-    margin-bottom: -10px;
-    filter: drop-shadow(0 4px 10px rgba(255, 211, 107, 0.5));
-    animation: crown-drop 700ms 200ms var(--ease-out) both;
-  }
-  .portrait {
+  /* As big as fits on shorter screens without scrolling. */
+  .stage {
+    --w: clamp(84px, min(38vw, 18vh), 200px);
     position: relative;
-    /* Shrinks on shorter screens so the whole result fits without scrolling. */
-    width: clamp(96px, min(42vw, 22vh), 200px);
-    aspect-ratio: 1;
-    border-radius: 50%;
+    padding-top: calc(var(--w) * 0.22);
     animation: winner-pop 700ms var(--ease-out) both;
   }
-  .portrait::before {
+  .stage::before {
     content: '';
     position: absolute;
-    inset: -14px;
+    left: 50%;
+    bottom: calc(var(--w) * -0.12);
+    width: calc(var(--w) * 2.2);
+    height: calc(var(--w) * 0.4);
     border-radius: 50%;
-    background: conic-gradient(from 0deg, var(--ice), #ffd36b, var(--ice), #ffd36b, var(--ice));
-    filter: blur(14px);
-    opacity: 0.55;
-    animation: halo 6s linear infinite;
-  }
-  .portrait .avatar {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    border: 5px solid #ffd36b;
+    background: radial-gradient(closest-side, rgba(255, 211, 107, 0.75), rgba(255, 211, 107, 0.2) 65%, transparent);
+    transform: translateX(-50%);
   }
   h1 {
     margin: 1rem 0 0;
@@ -211,28 +175,6 @@
   .sub {
     margin: 0.4rem 0 0;
     color: var(--on-felt-muted);
-  }
-  .stars {
-    display: flex;
-    gap: 6px;
-    margin-top: 0.5rem;
-    color: rgba(255, 255, 255, 0.35);
-  }
-  .stars .got {
-    color: #ffd36b;
-  }
-  .stars .got :global(svg) {
-    display: block;
-    fill: currentColor;
-  }
-  .stars .now {
-    animation: star-in 420ms calc(500ms + var(--i) * 220ms) var(--ease-out) both;
-  }
-  @keyframes star-in {
-    from {
-      opacity: 0;
-      transform: scale(2.2) rotate(-30deg);
-    }
   }
   .standings {
     list-style: none;
@@ -293,18 +235,16 @@
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
-  .actions .btn {
-    padding: 0 0.8rem;
+  .actions :global(.btn) {
+    padding: 0 0.3rem;
+    white-space: nowrap;
   }
-  .stats-note {
+  /* Beside the link to the stats, or on its own row in practice. */
+  .actions :global(.share:last-child) {
     grid-column: 1 / -1;
-    margin: 0;
-    text-align: center;
-    color: var(--on-felt-muted);
   }
   .stats-link {
-    grid-column: 1 / -1;
-    justify-self: center;
+    justify-content: center;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -331,8 +271,8 @@
     .hero {
       grid-row: 1 / span 2;
     }
-    .portrait {
-      width: clamp(120px, 30vh, 220px);
+    .stage {
+      --w: clamp(100px, 32vh, 260px);
     }
   }
   /* Big tables on phones: scores in two columns, reading down the first and then the second. */
@@ -378,11 +318,8 @@
     .content {
       row-gap: 0.6rem;
     }
-    .crown {
-      height: 34px;
-    }
-    .portrait {
-      width: clamp(64px, 17vh, 110px);
+    .stage {
+      --w: clamp(62px, 23vh, 120px);
     }
     h1 {
       margin-top: 0.7rem;
@@ -391,9 +328,6 @@
     .sub {
       margin-top: 0.2rem;
       line-height: 1.2;
-    }
-    .stars {
-      margin-top: 0.25rem;
     }
   }
   .confirm p {
@@ -413,17 +347,6 @@
     from {
       opacity: 0;
       transform: scale(0.6);
-    }
-  }
-  @keyframes crown-drop {
-    from {
-      opacity: 0;
-      transform: translateY(-30px) rotate(-12deg);
-    }
-  }
-  @keyframes halo {
-    to {
-      transform: rotate(360deg);
     }
   }
 </style>

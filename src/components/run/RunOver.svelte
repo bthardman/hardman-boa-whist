@@ -4,12 +4,14 @@
   import { gameState, localPlayer, roomId } from '../../store';
   import { socket } from '../../socket';
   import { BOSSES, CHARMS } from '../../../shared/run';
-  import { statsKeyOfPlayer } from '../../../shared/players';
+  import { displayName, statsKeyOfPlayer } from '../../../shared/players';
   import { getPlayerHeadUrl } from '../../avatarUtils';
   import { localGameStatus } from '../../utils/localGames';
   import { bestRuns } from '../../utils/runs';
   import { soundEffects } from '../../utils/soundEffects';
+  import Confetti from '../Confetti.svelte';
   import Figure from '../Figure.svelte';
+  import ShareButton from '../ui/ShareButton.svelte';
   import StatsSheet from '../StatsSheet.svelte';
   import Icon from '../ui/Icon.svelte';
 
@@ -22,6 +24,18 @@
   $: best = Math.max(mine?.best ?? 0, hands);
   $: newBest = !!mine && hands > mine.beat;
 
+  $: card = {
+    title: `${hands} ${hands === 1 ? 'hand' : 'hands'}`,
+    subtitle: `${$localPlayer ? displayName($localPlayer) : ''} on The Run${newBest ? ': a new best!' : ''}`,
+    heroes: $localPlayer ? [getPlayerHeadUrl($localPlayer)] : [],
+    crown: newBest,
+    rows: [
+      { name: 'Best run', value: `${best} ${best === 1 ? 'hand' : 'hands'}`, first: newBest },
+      { name: 'Bosses beaten', value: String(run?.beaten.length ?? 0) },
+      { name: 'Charms', value: run?.charms.map((c) => CHARMS[c.id].name).join(', ') || 'None' }
+    ]
+  };
+
   function again() {
     soundEffects.playGameStart();
     socket.emit('rematch_game', { roomId: $roomId });
@@ -31,9 +45,10 @@
 
 {#if run && $localPlayer}
   <div class="run-over">
+    {#if newBest}<Confetti />{/if}
     <div class="content">
       <section class="hero">
-        <div class="you"><Figure head={getPlayerHeadUrl($localPlayer)} cheering={newBest} /></div>
+        <div class="you"><Figure head={getPlayerHeadUrl($localPlayer)} dancing={newBest} crown={newBest} /></div>
         <h1><span class="num">{hands}</span> {hands === 1 ? 'hand' : 'hands'}</h1>
         {#if newBest}
           <p class="best new"><Icon name="trophy" size={20} /> {(mine?.beat ?? 0) > 0 ? `New best! It was ${mine?.beat}.` : 'Your first run. That’s the one to beat.'}</p>
@@ -55,14 +70,15 @@
       <div class="actions">
         <button class="btn btn-primary" type="button" data-no-button-sound="true" on:click={again}>Go again</button>
         <button class="btn btn-ghost" type="button" on:click={leave}>Back to the table</button>
+        <ShareButton {card} />
         {#if $localGameStatus === 'waiting' || $localGameStatus === 'saving'}
-          <p class="note">This run goes into your Practice stats when you're back online.</p>
+          <p class="note">Your run is saved when you're back online.</p>
         {:else}
-          <button class="link" type="button" on:click={() => (statsOpen = true)}><Icon name="trophy" size={18} /> See everyone's best runs</button>
+          <button class="link" type="button" on:click={() => (statsOpen = true)}><Icon name="trophy" size={18} /> Best runs</button>
         {/if}
       </div>
     </div>
-    {#if statsOpen}<StatsSheet tab="practice" on:close={() => (statsOpen = false)} />{/if}
+    {#if statsOpen}<StatsSheet tab="run" on:close={() => (statsOpen = false)} />{/if}
   </div>
 {/if}
 
@@ -86,8 +102,8 @@
     text-align: center;
   }
   .you {
-    --w: clamp(70px, 17vh, 170px);
-    padding-top: 6px;
+    --w: clamp(70px, 16vh, 170px);
+    padding-top: calc(var(--w) * 0.2);
   }
   h1 {
     margin: 0.5rem 0 0;
@@ -151,18 +167,17 @@
     grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
-  .actions .btn {
+  .actions :global(.btn) {
     padding: 0 0.6rem;
   }
   .note {
-    grid-column: 1 / -1;
+    align-self: center;
     margin: 0;
     color: var(--on-felt-muted);
     text-align: center;
   }
   .link {
-    grid-column: 1 / -1;
-    justify-self: center;
+    justify-content: center;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -178,7 +193,7 @@
   }
   @media (max-height: 800px) {
     .you {
-      --w: clamp(60px, 13vh, 120px);
+      --w: clamp(56px, 11.5vh, 120px);
     }
     h1 {
       font-size: min(3rem, 11vh);
@@ -221,7 +236,7 @@
     .actions {
       row-gap: 4px;
     }
-    .actions .btn {
+    .actions :global(.btn) {
       min-height: 44px;
       font-size: min(1.2rem, 20px);
       line-height: 1;

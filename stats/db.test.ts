@@ -44,26 +44,27 @@ const game = (players: GameRecordPlayer[], extra: Partial<GameRecord> = {}): Gam
 
 describe.skipIf(!sqlite)('stats storage', () => {
   it('starts empty', async () => {
-    expect(await readStats(sqlite!.sqliteD1())).toEqual({ people: [], recent: [], recentPractice: [], headToHead: [] });
+    expect(await readStats(sqlite!.sqliteD1())).toEqual({ people: [], recent: [], headToHead: [] });
   });
 
-  it('keeps family games and practice apart, and gives guests and computer players history but no stats', async () => {
+  it('gives guests history but no stats, and clears out old practice games without touching anything else', async () => {
     const db = sqlite!.sqliteD1();
     await insertGame(db, game([player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2), player(2, 'guest:Sam', 1, 3)]));
-    await insertGame(db, game([player(0, 'rowan', 4, 1), player(1, 'bot:Player 2', 2, 2)], { kind: 'practice', botDifficulty: 'hard' }));
-    const stats = await readStats(db);
+    await insertGame(db, game([player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2)], { id: 'at-home', kind: 'local' }));
+    await insertGame(db, game([player(0, 'rowan', 4, 1), player(1, 'bot:Player 2', 2, 2)], { id: 'old-practice', kind: 'practice' as never }));
+    const later = { ...db }; // the next time the site starts up
+    const stats = await readStats(later);
+    const left = async (table: string, column: string) => (await later.prepare(`SELECT ${column} AS id FROM ${table}`).all<{ id: string }>()).results.map((r) => r.id);
+    expect(await left('games', 'id')).toHaveLength(2);
+    expect(await left('games', 'id')).not.toContain('old-practice');
+    expect(await left('game_players', 'game_id')).toHaveLength(5);
 
     expect(stats.people.map((p) => p.key).sort()).toEqual(['brad', 'rowan']);
     const rowan = stats.people.find((p) => p.key === 'rowan')!;
     expect(rowan.family).toMatchObject({ games: 1, wins: 0, rounds: 8, points: 3 });
-    expect(rowan.practice).toMatchObject({ games: 1, wins: 1 });
-    expect(stats.people.find((p) => p.key === 'brad')!.practice).toBeNull();
-
-    // Games against the computer are listed on their own.
-    expect(stats.recentPractice).toHaveLength(1);
-    expect(stats.recentPractice[0]).toMatchObject({ kind: 'practice', botDifficulty: 'hard', winnerKey: 'rowan' });
-    expect(stats.recent).toHaveLength(1);
-    expect(stats.recent[0].players.map((p) => p.name)).toEqual(['brad', 'rowan', 'Sam']); // in finishing order
+    expect(rowan.local).toMatchObject({ games: 1, wins: 0 });
+    expect(stats.recent).toHaveLength(2);
+    expect(stats.recent.find((g) => g.kind === 'family')!.players.map((p) => p.name)).toEqual(['brad', 'rowan', 'Sam']); // in finishing order
   });
 
   it('stores a game only once if the report is retried', async () => {
@@ -113,7 +114,6 @@ describe.skipIf(!sqlite)('stats storage', () => {
     const db = sqlite!.sqliteD1();
     await insertGame(db, game([player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2), player(2, 'tony', 3, 2)]));
     await insertGame(db, game([player(0, 'brad', 1, 2), player(1, 'rowan', 5, 1), player(2, 'guest:Sam', 0, 3)]));
-    await insertGame(db, game([player(0, 'brad', 5, 1), player(1, 'bot:Player 2', 1, 2)], { kind: 'practice' }));
     const h2h = (await readStats(db)).headToHead;
     expect(h2h).toEqual(
       expect.arrayContaining([
@@ -122,7 +122,7 @@ describe.skipIf(!sqlite)('stats storage', () => {
         { kind: 'family', a: 'rowan', b: 'tony', aWins: 0, bWins: 0, ties: 1 }
       ])
     );
-    expect(h2h).toHaveLength(3); // guests, computer players and practice games aren't included
+    expect(h2h).toHaveLength(3); // guests aren't included
   });
 
   it('upgrades a database made before the newer stats were added', async () => {
@@ -228,19 +228,6 @@ describe.skipIf(!sqlite)('stats API', () => {
     expect(await send(good)).toBe(201); // corrections still work
   });
 
-  it('adds up the stars someone has earned on the practice ladder', async () => {
-    const env = { DB: sqlite!.sqliteD1() };
-    const send = async (body: unknown) => (await onLocalGame({ request: new Request('https://x.test/', { method: 'POST', body: JSON.stringify(body) }), env })).status;
-    const climb = (level: number, stars: number, won = true) =>
-      game([player(0, 'brad', won ? 2 : 0, won ? 1 : 2), player(1, 'bot:Player 2', 1, won ? 2 : 1)], { kind: 'practice', botDifficulty: 'easy', endedAt: Date.now(), ladder: { level, stars } });
-    for (const g of [climb(1, 3), climb(1, 5), climb(2, 1), climb(3, 0, false)]) expect(await send(g)).toBeLessThan(300);
-    expect(await send(climb(21, 1))).toBe(400);
-    expect(await send(climb(1, 8))).toBe(400);
-    const stats = await readStats(env.DB);
-    expect(stats.people.find((p) => p.key === 'brad')?.ladder).toEqual([7, 1]);
-    expect(stats.recentPractice.map((g) => g.level).sort()).toEqual([1, 1, 2, 3]);
-  });
-
   it("keeps each person's best run and how many they've had", async () => {
     const env = { DB: sqlite!.sqliteD1() };
     const send = async (body: unknown) => (await onLocalGame({ request: new Request('https://x.test/', { method: 'POST', body: JSON.stringify(body) }), env })).status;
@@ -248,23 +235,15 @@ describe.skipIf(!sqlite)('stats API', () => {
     for (const r of [run('a', 'brad', 4), run('b', 'brad', 12, { bosses: 2 }), run('b', 'brad', 99), run('c', 'brad', 7), run('d', 'guest:sam', 30)]) expect(await send(r)).toBe(201);
     for (const bad of [run('e', 'nobody', 4), run('e', 'bot:Player 2', 4), run('e', 'brad', 0), run('e', 'brad', 4, { bosses: 1 }), run('e', 'brad', 4, { endedAt: 5 })]) expect(await send(bad)).toBe(400);
     const stats = await readStats(env.DB);
-    expect(stats.people).toEqual([{ key: 'brad', name: 'Someone', family: null, practice: null, local: null, runs: { best: 12, runs: 3 } }]);
-    expect(stats.recentPractice).toEqual([]); // kept apart from practice games
+    expect(stats.people).toEqual([{ key: 'brad', name: 'Someone', family: null, local: null, runs: { best: 12, runs: 3 } }]);
+    expect(stats.recent).toEqual([]);
   });
 
-  it('takes practice games played offline, but never changes one it already has', async () => {
-    const env = { DB: sqlite!.sqliteD1(), STATS_SECRET: 'shh-its-a-secret' };
-    const send = (body: unknown) =>
-      onLocalGame({ env, request: new Request('https://example.test/api/local-games', { method: 'POST', body: JSON.stringify(body) }) }).then((r) => r.status);
-    const good = game([player(0, 'brad', 5, 1), player(1, 'bot:Player 2', 3, 2)], { id: 'tube', kind: 'practice', botDifficulty: 'hard', endedAt: Date.now() });
-    expect(await send({ ...good, botDifficulty: null })).toBe(400);
-    expect(await send({ ...good, players: [player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2)] })).toBe(400); // two people isn't practice
-    expect(await send(good)).toBe(201);
-    expect(await send({ ...good, winnerKey: 'bot:Player 2', players: [player(0, 'brad', 0, 2), player(1, 'bot:Player 2', 5, 1)] })).toBe(201);
-    expect(await send({ ...good, kind: 'local', botDifficulty: null, players: [player(0, 'brad', 5, 1), player(1, 'rowan', 3, 2)] })).toBe(409);
-    const stats = await readStats(env.DB);
-    expect(stats.people.find((p) => p.key === 'brad')?.practice).toMatchObject({ games: 1, wins: 1 });
-    expect(stats.people.find((p) => p.key === 'brad')?.family).toBeNull();
+  it('turns away practice games, which older versions of the app still send', async () => {
+    const env = { DB: sqlite!.sqliteD1() };
+    const practice = { ...game([player(0, 'brad', 5, 1), player(1, 'bot:Player 2', 3, 2)], { botDifficulty: 'hard', endedAt: Date.now() }), kind: 'practice' };
+    expect((await onLocalGame({ env, request: new Request('https://x.test/', { method: 'POST', body: JSON.stringify(practice) }) })).status).toBe(400);
+    expect((await readStats(env.DB)).people).toEqual([]);
   });
 
   it('says so when stats are not set up', async () => {

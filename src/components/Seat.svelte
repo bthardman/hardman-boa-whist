@@ -4,7 +4,7 @@
   import type { Player } from '../../shared/types';
   import { getPlayerHeadUrl } from '../avatarUtils';
   import { avatarFrame } from '../utils/avatarFrame';
-  import { jump as hop } from '../utils/characterMotion';
+  import { jump as hop, type Saying } from '../utils/characterMotion';
   import Bubble from './Bubble.svelte';
   import Figure from './Figure.svelte';
   import Tally from './Tally.svelte';
@@ -22,7 +22,7 @@
   export let armOut: 'left' | 'right' | null = null;
   export let cheering = false;
   /** A reaction to show in a speech bubble, if any. */
-  export let emote: { emoji: string; text: string } | null = null;
+  export let emote: Saying | null = null;
 
   const dispatch = createEventDispatcher<{ tally: void; portrait: void }>();
   let button: HTMLElement;
@@ -35,7 +35,7 @@
       <Figure head={getPlayerHeadUrl(player, $avatarFrame)} {armOut} {cheering} />
     </button>
     {#if emote}
-      {#key emote}<div class="says"><Bubble {...emote} tail="down" /></div>{/key}
+      {#key emote.id}<div class="says"><Bubble emoji={emote.emoji} text={emote.text} tail="down" /></div>{/key}
     {/if}
   </div>
   <div class="meta">

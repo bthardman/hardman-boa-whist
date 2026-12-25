@@ -23,7 +23,7 @@
     {/if}
   </p>
   <ul>
-    <li><span class="robot"><img src={headForKey(person, $me ? nameOfMe($me) : '', $profiles)} alt="" /></span> Three lives. Miss your bid and you lose one.</li>
+    <li><span class="robot"><img src={headForKey(person, $me ? nameOfMe($me) : '', $profiles)} alt="" /></span> Three lives. Miss your bid and you lose one, unless everybody missed.</li>
     <li><span aria-hidden="true">🎁</span> Pick charms along the way that bend the rules.</li>
     <li><span aria-hidden="true">👑</span> Every fifth hand is a boss with a twist. Beat it to get a life back.</li>
     <li><span class="robot"><img src={botAvatarUrl('Player 2')} alt="" /></span> Three computers, and they keep getting better.</li>

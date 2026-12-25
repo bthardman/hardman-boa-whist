@@ -2,6 +2,7 @@
 import type { GameState } from '../shared/types.ts';
 import { MAX_PLAYERS } from '../shared/types.ts';
 import { isSeated } from '../shared/players.ts';
+import { scaleMs } from '../shared/pace.ts';
 import type { Ctx, GameSocket } from './context.ts';
 import { createDeck } from './utils/cardUtils.ts';
 import { calculateTrickWinner, canPlayCard, dealCards } from './utils/gameLogic.ts';
@@ -19,15 +20,7 @@ export function isActive(room: GameState): boolean {
   return room.state === 'bidding' || room.state === 'tricks' || room.state === 'round_end';
 }
 
-function speedMultiplier(speed: string | undefined): number {
-  if (speed === 'slow') return 1.35;
-  if (speed === 'fast') return 0.7;
-  return 1;
-}
-
-export function scaleRoomMs(room: { gameSpeed?: string }, ms: number): number {
-  return Math.max(120, Math.round(ms * speedMultiplier(room.gameSpeed)));
-}
+const scaleRoomMs = (room: GameState, ms: number): number => scaleMs(ms, room.gameSpeed);
 
 /**
  * Runs `fn` after a delay, but only if the room still exists and is on the same game.
@@ -119,7 +112,6 @@ export function resetGame(ctx: Ctx, room: GameState): void {
   room.roundEndsAt = undefined;
   room.absentTurnDeadline = undefined;
   room.scoreboard = {};
-  if (room.ladder) room.ladder = { level: room.ladder.level };
   dropExtra(room);
   if (room.run) room.run = newRun();
   ctx.roundLogs.delete(room.roomId);

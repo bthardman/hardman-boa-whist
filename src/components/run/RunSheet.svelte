@@ -25,7 +25,7 @@
       <h3 id="run-title">The Run: hand {hand}</h3>
       <button class="close" type="button" aria-label="Close" on:click={close}><Icon name="close" /></button>
     </header>
-    <div class="lives"><Lives {player} lives={run.lives} /><span>{run.lives} of {MAX_LIVES} lives. Miss your bid and you lose one.</span></div>
+    <div class="lives"><Lives {player} lives={run.lives} /><span>{run.lives} of {MAX_LIVES} lives. Miss your bid and you lose one, unless everybody missed.</span></div>
     <dl>
       <div>
         <dt><span aria-hidden="true">{boss.icon}</span> {boss.name}</dt>

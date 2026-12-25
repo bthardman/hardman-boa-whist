@@ -29,6 +29,10 @@
   /** Arms in the air. */
   export let cheering: (i: number) => boolean = () => false;
   export let dimmed: (i: number) => boolean = () => false;
+  export let dancing: (i: number) => boolean = () => false;
+  export let crowned: (i: number) => boolean = () => false;
+  /** People can be dragged to another seat. */
+  export let arranging = false;
   /** Whose arm is out over the table (drawn by the parent, so it isn't drawn at their side too). */
   export let reaching = -1;
   /** Everyone already here drops in when the table appears. People who arrive later always do. */
@@ -38,7 +42,7 @@
   /** Heads only when there's very little height (setting up the scoresheet on a small phone). */
   export let compact = false;
 
-  const dispatch = createEventDispatcher<{ tap: number }>();
+  const dispatch = createEventDispatcher<{ tap: number; arrange: { from: number; to: number } }>();
   const calm = isCalm();
   /** How far through the drop their feet first touch the ground. */
   const LANDS_AT = 0.45;
@@ -55,11 +59,14 @@
   // An even number leaves a gap at the front, so nobody stands right in front of anybody.
   const turn = (i: number, count: number) => (i + (count % 2 ? 0 : 0.5)) / count;
   $: isLeft = (i: number) => turn(i, people.length) > 0 && turn(i, people.length) < 0.5;
-  function place(i: number, count: number): string {
+  function seatAt(i: number, count: number): Point {
     const angle = turn(i, count) * 2 * Math.PI;
     const y = Math.cos(angle);
     // The far side is drawn in a little, so nobody at the back is hidden behind someone at the front.
-    const x = -Math.sin(angle) * (y < 0 ? 1 + 0.32 * y : 1);
+    return [-Math.sin(angle) * (y < 0 ? 1 + 0.32 * y : 1), y];
+  }
+  function place(i: number, count: number): string {
+    const [x, y] = seatAt(i, count);
     return `--x: ${x.toFixed(4)}; --y: ${y.toFixed(4)}; z-index: ${Math.round((y + 1) * 50)}`;
   }
 
@@ -117,6 +124,55 @@
     hop(characters[key], size);
   }
 
+  // ---- Dragging someone to another seat. Everyone they pass moves up as they go, and letting go drops them
+  // into the nearest seat. ----
+  let ring: HTMLElement;
+  let grabbed: { key: string; startX: number; startY: number; dx: number; dy: number; moved: boolean } | null = null;
+  let dragAt: Point = [0, 0];
+  // Always in the same order in the page while they're being moved, or they'd jump instead of sliding across.
+  $: drawn = arranging ? [...people].sort((a, b) => (a.key < b.key ? -1 : 1)) : people;
+  const grab = (key: string) => (e: PointerEvent) => {
+    if (!arranging || grabbed || e.button > 0) return;
+    const spot = characters[key]?.closest<HTMLElement>('.spot');
+    if (!spot) return;
+    const from = ring.getBoundingClientRect();
+    grabbed = { key, startX: e.clientX, startY: e.clientY, dx: spot.offsetLeft - (e.clientX - from.left), dy: spot.offsetTop - (e.clientY - from.top), moved: false };
+    dragAt = [spot.offsetLeft, spot.offsetTop];
+  };
+  function drag(e: PointerEvent) {
+    if (!grabbed) return;
+    if (!grabbed.moved && Math.hypot(e.clientX - grabbed.startX, e.clientY - grabbed.startY) < 6) return;
+    grabbed.moved = true;
+    const from = ring.getBoundingClientRect();
+    dragAt = [e.clientX - from.left + grabbed.dx, e.clientY - from.top + grabbed.dy];
+    const spot = characters[grabbed.key]?.closest<HTMLElement>('.spot');
+    const at = people.findIndex((p) => p.key === grabbed?.key);
+    if (!spot || at < 0) return;
+    const room: Point = [(ring.clientWidth - spot.offsetWidth) / 2, (ring.clientHeight - spot.offsetHeight) / 2];
+    const away = people.map((_, i) => {
+      const [x, y] = seatAt(i, people.length);
+      return Math.hypot(room[0] * (1 + x) - dragAt[0], room[1] * (1 + y) - dragAt[1]);
+    });
+    const nearest = away.indexOf(Math.min(...away));
+    if (nearest !== at && away[nearest] < away[at] * 0.8) {
+      dispatch('arrange', { from: at, to: nearest });
+      soundEffects.playCard();
+    }
+  }
+  function letGo() {
+    if (grabbed?.moved) {
+      soundEffects.playAvatarSelect();
+      jump(grabbed.key, 0.35);
+    }
+    grabbed = null;
+  }
+  const nudge = (i: number) => (e: KeyboardEvent) => {
+    const by = { ArrowLeft: 1, ArrowUp: 1, ArrowRight: -1, ArrowDown: -1 }[e.key];
+    if (!arranging || !by || people.length < 2) return;
+    e.preventDefault();
+    dispatch('arrange', { from: i, to: (i + by + people.length) % people.length });
+  };
+
   // ---- Where things are, for cards that fly between people and the table ----
   let middle: HTMLElement;
   /** From the middle of the table to the shoulder someone reaches out from, in pixels. */
@@ -138,8 +194,10 @@
   }
 </script>
 
-<div class="plaza n{people.length}" class:compact bind:clientHeight={height}>
-  <div class="ring">
+<svelte:window on:pointermove={drag} on:pointerup={letGo} on:pointercancel={letGo} />
+
+<div class="plaza n{people.length}" class:compact class:arranging bind:clientHeight={height}>
+  <div class="ring" bind:this={ring}>
     <div class="rug" aria-hidden="true"></div>
     <svg class="table" bind:this={tableTop} viewBox="0 0 300 170" aria-hidden="true">
       <path d="M118 90h64l10 62c0 10-84 10-84 0z" fill="#0a1c2c" />
@@ -161,9 +219,11 @@
 
     <div class="middle" bind:this={middle}><slot name="middle" /></div>
 
-    {#each people as p, i (p.key)}
-      {@const taps = tappable(i)}
-      <div class="spot" class:left={isLeft(i)} class:active={active === i} class:dimmed={dimmed(i)} style={place(i, people.length)} data-player={p.name}>
+    {#each drawn as p (p.key)}
+      {@const i = people.indexOf(p)}
+      {@const taps = arranging || tappable(i)}
+      {@const held = grabbed?.moved && grabbed.key === p.key}
+      <div class="spot" class:left={isLeft(i)} class:active={active === i} class:dimmed={dimmed(i)} class:held style="{place(i, people.length)}{held ? `; left: ${dragAt[0]}px; top: ${dragAt[1]}px; z-index: 200` : ''}" data-player={p.name}>
         <span class="shadow" aria-hidden="true"></span>
         <div class="faller" in:drop|global={{ delay: opening ? i * 170 : 0, skip: opening && !entrance }} out:leave>
           <svelte:element
@@ -174,15 +234,18 @@
             class:me={p.me}
             class:away={p.away}
             class:taps
+            class:crowned={crowned(i)}
             data-seat={i}
             data-no-button-sound="true"
             aria-label={label(i)}
             aria-pressed={pressed(i)}
             bind:this={characters[p.key]}
+            on:pointerdown={grab(p.key)}
+            on:keydown={nudge(i)}
             on:click={taps ? () => dispatch('tap', i) : undefined}
           >
             <span class="name">{#if p.away}<Icon name="wifi-off" size={13} />{/if}<span>{p.name}</span><slot name="tag" {i} /></span>
-            <Figure head={p.head} order={i} cheering={cheering(i)} armOut={reaching === i ? (isLeft(i) ? 'right' : 'left') : null} />
+            <Figure head={p.head} order={i} cheering={cheering(i)} dancing={dancing(i)} crown={crowned(i)} armOut={reaching === i ? (isLeft(i) ? 'right' : 'left') : null} />
             <slot name="extras" {i} />
           </svelte:element>
         </div>
@@ -262,6 +325,22 @@
     height: var(--h);
     transition: left 600ms var(--ease-out), top 600ms var(--ease-out);
     pointer-events: none;
+  }
+  /* Out of the way of the crown. */
+  .crowned .name {
+    transform: translateY(calc(var(--w) * -0.2));
+  }
+  .held {
+    transition: none;
+  }
+  .held .character {
+    cursor: grabbing;
+    transform: scale(1.1);
+  }
+  .arranging .character {
+    cursor: grab;
+    touch-action: none;
+    transition: transform 160ms var(--ease-out);
   }
   .shadow {
     position: absolute;

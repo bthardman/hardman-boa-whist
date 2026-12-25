@@ -14,7 +14,7 @@ export function canJoinRoom(roomId: string, playerId: string): boolean {
   return roomId === FAMILY_ROOM_ID || roomId === practiceRoomId(playerId);
 }
 
-/** `skill` is for the ladder; otherwise they play at the table's difficulty. */
+/** `skill` is for The Run; otherwise they play at the table's difficulty. */
 export function addBot(room: GameState, skill?: BotSkill): string | null {
   if (room.players.filter(isSeated).length >= MAX_PLAYERS) return `The table is full — ${MAX_PLAYERS} players max.`;
   room.players.push({
@@ -59,7 +59,6 @@ export function moveSoloGameToPrivateTable(ctx: Ctx, room: GameState): GameState
   practice.winningScore = room.winningScore;
   practice.gameSpeed = room.gameSpeed;
   practice.botDifficulty = room.botDifficulty;
-  practice.ladder = room.ladder;
   practice.run = room.run;
   practice.players = seated;
   room.players = room.players.filter((p) => !seated.includes(p));

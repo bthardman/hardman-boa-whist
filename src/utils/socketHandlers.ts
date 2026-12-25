@@ -5,6 +5,7 @@ import { MAX_PLAYERS, type GameState } from '../../shared/types';
 import { isSeated } from '../../shared/players';
 import { socket } from '../socket';
 import { isElsewhere, me, sitDown, sittingOut } from './me';
+import { sendWaitingSettings } from './tableSettings';
 import { showToast } from './toast';
 
 type ErrorHandler = (message: string) => void;
@@ -61,6 +62,7 @@ function onState(state: GameState) {
   if (get(connecting)) {
     if (takeSeatFirst(state)) return;
     connecting.set(false);
+    sendWaitingSettings();
   }
   if (typeof state.serverNow === 'number') serverClockOffset.set(state.serverNow - Date.now());
   // Always assign a new array reference for Svelte reactivity

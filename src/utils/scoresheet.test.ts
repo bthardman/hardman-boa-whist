@@ -11,6 +11,7 @@ import {
   isSheet,
   leadersOf,
   lowestTarget,
+  moveSeat,
   nextBidder,
   recordOf,
   resultPossible,
@@ -35,6 +36,21 @@ function hand(sheet: Sheet, bids: number[], made: boolean[]): Sheet {
 }
 
 describe('scoresheet', () => {
+  it('moves someone to another seat the short way round, shifting only the people they pass', () => {
+    const seats = ['a', 'b', 'c', 'd', 'e'];
+    expect(moveSeat(seats, 0, 2).join('')).toBe('bcade');
+    expect(moveSeat(seats, 3, 1).join('')).toBe('adbce');
+    expect(moveSeat(seats, 0, 4).join('')).toBe('ebcda'); // next-door neighbours, across the end of the list
+    expect(moveSeat(seats, 1, 1)).toEqual(seats);
+    for (let from = 0; from < 5; from++)
+      for (let to = 0; to < 5; to++) {
+        const moved = moveSeat(seats, from, to);
+        expect(moved[to]).toBe(seats[from]);
+        expect([...moved].sort()).toEqual(seats);
+      }
+  });
+
+
   it('draws any seat as the first dealer, then moves the deal clockwise', () => {
     expect([0, 0.3, 0.6, 0.999].map((d) => dealerOf(table(d)))).toEqual([0, 1, 2, 3]);
     let sheet = table(0.6);

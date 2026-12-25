@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AvatarChoice, type GameState } from '../../shared/types';
-import { parseDeviceGame, type GameRecord } from '../../shared/stats';
 import { legalFor } from './testPlayer';
 import { createOfflineEngine, type OfflineEngine } from './engine';
-import { hasGameInProgress, offlineRoomId, parseSaved, setupForLevel, setupForRun, type SoloSetup } from './saved';
+import { hasGameInProgress, offlineRoomId, parseSaved, setupForRun, type SoloSetup } from './saved';
 import { CHARMS, type CharmId, type RunRecord } from '../../shared/run';
-import { LEVELS } from '../../shared/ladder';
 
 const FAST = { startCountdownMs: 5, botThinkMs: 0, bossIntroMs: 0, trickPauseMs: 0, roundSummaryMs: 0 };
 
@@ -13,7 +11,6 @@ const FAST = { startCountdownMs: 5, botThinkMs: 0, bossIntroMs: 0, trickPauseMs:
 class Device {
   state?: GameState;
   saved: string | null = null;
-  finished: GameRecord[] = [];
   runs: RunRecord[] = [];
   errors: string[] = [];
   roomId = '';
@@ -45,7 +42,9 @@ class Device {
         if (life !== this.life) return;
         this.saved = json;
       },
-      finished: (game) => life === this.life && (game.kind === 'run' ? this.runs.push(game) : this.finished.push(game))
+      finished: (run) => {
+        if (life === this.life) this.runs.push(run);
+      }
     });
     this.join();
   }
@@ -104,15 +103,13 @@ describe('offline play', () => {
     d.kill();
   });
 
-  it('plays a whole game, which counts as practice in the stats', async () => {
+  it('plays a whole game, which nothing is kept of', async () => {
     const d = new Device();
     await d.start(2);
     await d.until('a winner', () => d.state?.state === 'winner');
     expect(d.errors).toEqual([]);
-    expect(d.finished).toHaveLength(1);
-    expect(d.finished[0]).toMatchObject({ kind: 'practice', winningScore: 2, botDifficulty: 'easy' });
-    expect(d.finished[0].players.find((p) => p.key === 'brad')?.bidCounts.reduce((a, b) => a + b)).toBe(d.finished[0].rounds);
-    expect(parseDeviceGame(JSON.parse(JSON.stringify(d.finished[0])), Date.now())).toEqual(d.finished[0]); // the stats API takes it as it is
+    expect(Math.max(...Object.values(d.state!.scoreboard))).toBeGreaterThanOrEqual(2);
+    expect(d.runs).toEqual([]);
 
     // Straight into another one, then back to the lobby with the same table.
     d.send('rematch_game');
@@ -156,17 +153,11 @@ describe('offline play', () => {
     );
     expect(restarts).toBeGreaterThan(100);
     expect([...stages].sort()).toEqual(['bidding', 'round_end', 'trick on the table', 'tricks']);
-    // Nothing was lost from the stats either.
-    const [game] = d.finished;
-    expect(d.finished).toHaveLength(1);
-    expect(game.players.map((p) => p.bidCounts.reduce((a, b) => a + b))).toEqual(game.players.map(() => game.rounds));
-    expect(game.players.reduce((sum, p) => sum + p.tricksTotal, 0)).toBe(game.rounds * 7);
-    // Closed on the result screen: it's still there, and isn't counted twice.
+    // Closed on the result screen: it's still there.
     d.kill();
     d.open();
     expect(d.state?.state).toBe('winner');
     expect(hasGameInProgress(parseSaved(d.saved))).toBe(false);
-    expect(d.finished).toHaveLength(1);
     d.kill();
   });
 
@@ -182,27 +173,17 @@ describe('offline play', () => {
     d.kill();
   });
 
-  it('plays a ladder level: its own computer players, and stars that survive closing the app', async () => {
-    const d = new Device(FAST, setupForLevel(5, 'normal'));
-    d.send('select_avatar', { avatarChoice: AvatarChoice.BRAD });
-    d.send('start_game');
-    await d.until('the first deal', () => d.state?.state === 'bidding');
+  it('carries on with a game saved by an older version, whose computers no longer exist', async () => {
+    const d = new Device();
+    await d.start();
     d.kill();
+    const old = JSON.parse(d.saved!);
+    for (const p of old.rooms[0].players) if (p.isBot) p.botSkill = 'beginner';
+    old.rooms[0].ladder = { level: 1 };
+    d.saved = JSON.stringify(old);
     d.open();
-    expect(d.state).toMatchObject({ winningScore: LEVELS[4].winningScore, ladder: { level: 5 } });
-    expect(d.state!.players.filter((p) => p.isBot).map((p) => p.botSkill)).toEqual(LEVELS[4].computers);
     await d.until('a winner', () => d.state?.state === 'winner');
-    const [game] = d.finished;
-    const won = game.winnerKey === 'brad';
-    expect(game).toMatchObject({ kind: 'practice', botDifficulty: 'easy', ladder: { level: 5 } });
-    expect(game.ladder!.stars > 0).toBe(won);
-    expect(parseDeviceGame(JSON.parse(JSON.stringify(game)), Date.now())).toEqual(game);
-    d.kill();
-    d.open();
-    expect(d.state?.ladder).toEqual(game.ladder);
-    d.send('rematch_game');
-    await d.until('another go', () => d.state?.state === 'bidding');
-    expect(d.state?.ladder).toEqual({ level: 5 });
+    expect(d.errors).toEqual([]);
     d.kill();
   });
 
@@ -248,7 +229,6 @@ describe('offline play', () => {
         return false;
       });
       expect(d.errors).toEqual([]);
-      expect(d.finished).toEqual([]); // not an ordinary practice game
       expect(d.runs).toHaveLength(1);
       expect(d.runs[0]).toMatchObject({ kind: 'run', hands: d.state!.roundNumber, player: { key: 'brad', kind: 'family', name: 'Brad' } });
       expect(d.state!.run!.lives).toBe(0);

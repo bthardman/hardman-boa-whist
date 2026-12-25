@@ -1,6 +1,6 @@
-// POST /api/local-games — games scored on the scoresheet or played offline against the computer, sent
+// POST /api/local-games — games scored on the scoresheet, and finished runs (see shared/run.ts), sent
 // straight from someone's phone (Cloudflare Pages Function). A phone can't keep a secret, so unlike
-// /api/games anyone could call this. It can therefore only add in-person and practice games (and runs), which
+// /api/games anyone could call this. It can therefore only add in-person games and runs, which
 // never touch the online family records, and it stops accepting new ones past a sensible number a month.
 import { parseDeviceGame, parseRunRecord } from '../../shared/stats.ts';
 import { saveDeviceGame, saveRun } from '../../stats/db.ts';

@@ -27,6 +27,8 @@
       ? 'Wiggle Room covered the one you were out by.'
       : result.savedBy === 'shield'
         ? 'Boss Shield saved your life.'
+        : result.savedBy === 'nobody'
+          ? 'Nobody else made their bid either, so you keep your life.'
         : result.after > result.before
           ? 'You get a life back.'
           : '';
