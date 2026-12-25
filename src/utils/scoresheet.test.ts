@@ -4,9 +4,13 @@ import {
   bidOrder,
   dealerOf,
   emptySheet,
+  endSheet,
   flipResult,
   forbiddenFor,
+  isOver,
   isSheet,
+  leadersOf,
+  lowestTarget,
   nextBidder,
   recordOf,
   resultPossible,
@@ -14,6 +18,7 @@ import {
   saveRound,
   scoresOf,
   setBid,
+  setTarget,
   startSheet,
   winnerOf,
   type Sheet
@@ -132,6 +137,51 @@ describe('scoresheet', () => {
     expect(record.players[1]).toMatchObject({ place: 3, zeroBids: 1, zeroBidsMade: 0 });
     expect(record.players[3]).toMatchObject({ kind: 'guest', name: 'Sam', place: 2 });
     expect(parseDeviceGame(record, now)).toEqual(record); // the stats API accepts it as it is
+  });
+
+  it('can be ended early, with whoever is in front winning', () => {
+    const now = Date.now();
+    let sheet = hand({ ...table(0), id: 'early-1' }, [1, 1, 1, 1], [true, true, false, false]);
+    sheet = hand(sheet, [1, 1, 1, 1], [true, false, false, false]);
+    expect(isOver(sheet)).toBe(false);
+    expect(recordOf(sheet, now)).toBeNull();
+    const ended = endSheet(setBid(sheet, 3, 2)); // part-way through the third hand's bids
+    expect(isOver(ended)).toBe(true);
+    expect(winnerOf(ended)).toBe(0);
+    const record = recordOf(ended, now)!;
+    expect(record).toMatchObject({ id: 'early-1', rounds: 2, winningScore: 5, winnerKey: 'brad' });
+    expect(record.players.map((p) => [p.score, p.place])).toEqual([[2, 1], [1, 2], [0, 3], [0, 3]]);
+    expect(parseDeviceGame(record, now)).toEqual(record);
+    expect(isSheet(JSON.parse(JSON.stringify(ended)))).toBe(true);
+    // Playing again starts afresh.
+    expect(isOver(startSheet(ended, 0))).toBe(false);
+  });
+
+  it('shares the win if a game is ended on a tie, and has nothing to save before anyone scores', () => {
+    const now = Date.now();
+    const tied = endSheet(hand({ ...table(0), id: 'early-2' }, [1, 1, 1, 1], [true, true, false, false]));
+    expect(winnerOf(tied)).toBeNull();
+    expect(leadersOf(tied)).toEqual([0, 1]);
+    const record = recordOf(tied, now)!;
+    expect(record.players.map((p) => p.place)).toEqual([1, 1, 3, 3]);
+    expect(parseDeviceGame(record, now)).toEqual(record);
+    const nothing = hand(table(0), [1, 1, 1, 1], [false, false, false, false]);
+    expect(leadersOf(nothing)).toEqual([]);
+    expect(recordOf(endSheet(nothing), now)).toBeNull();
+  });
+
+  it('only lets the target change to more than the top score, so it never finishes the game', () => {
+    let sheet = hand(table(0), [1, 1, 1, 1], [true, true, false, false]);
+    sheet = hand(sheet, [1, 1, 1, 1], [true, false, false, false]);
+    expect(lowestTarget(sheet)).toBe(3);
+    expect(setTarget(sheet, 2)).toBe(sheet);
+    expect(setTarget(sheet, 21)).toBe(sheet);
+    expect(setTarget(sheet, 3).target).toBe(3);
+    expect(isOver(setTarget(sheet, 3))).toBe(false);
+    expect(winnerOf(hand(setTarget(sheet, 3), [1, 1, 1, 1], [true, false, false, false]))).toBe(0);
+    expect(setTarget(sheet, 8).target).toBe(8);
+    const over = endSheet(sheet);
+    expect(setTarget(over, 8)).toBe(over);
   });
 
   it('only accepts a sound sheet back from storage', () => {

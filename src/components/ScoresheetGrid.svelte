@@ -5,20 +5,18 @@
   import { afterUpdate, createEventDispatcher } from 'svelte';
   import { pictureForKey } from '../avatarUtils';
   import { profiles } from '../utils/profiles';
-  import { dealerOf, runningScores, winnerOf, type Sheet, type SheetPlayer } from '../utils/scoresheet';
+  import { dealerOf, isOver, runningScores, type Sheet, type SheetPlayer } from '../utils/scoresheet';
 
   export let sheet: Sheet;
   /** The seat being asked for a bid. */
   export let active: number | null = null;
-  const dispatch = createEventDispatcher<{ flip: { round: number; seat: number }; seat: number; restart: void }>();
+  const dispatch = createEventDispatcher<{ flip: { round: number; seat: number }; seat: number; end: void }>();
 
   let scroller: HTMLElement;
   let shownRounds = -1;
-  let confirming = false;
   $: running = runningScores(sheet);
   $: last = running[running.length - 1] ?? sheet.players.map(() => 0);
-  $: playing = winnerOf(sheet) === null;
-  $: if (sheet) confirming = false;
+  $: playing = !isOver(sheet);
 
   // Keep the current hand in view as the sheet gets longer.
   afterUpdate(() => {
@@ -28,7 +26,6 @@
   });
 
   $: picture = (p: SheetPlayer) => pictureForKey(p.key, p.name, $profiles);
-  const restart = () => (confirming ? dispatch('restart') : (confirming = true));
 </script>
 
 <div class="page">
@@ -89,7 +86,7 @@
   </div>
   <footer>
     <span>{sheet.rounds.length ? 'Green: got their bid. Tap an old one to correct it.' : 'Small number: the bid. Big number: the score.'}</span>
-    <button type="button" on:click={restart}>{confirming ? 'Tap again to end' : 'End game'}</button>
+    {#if playing}<button type="button" on:click={() => dispatch('end')}>End game</button>{/if}
   </footer>
 </div>
 

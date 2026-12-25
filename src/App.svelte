@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { gameState, localSocketId, localPlayer } from './store';
+  import { connecting, gameState, localSocketId, localPlayer } from './store';
   import { isSeated } from '../shared/players';
   import Lobby from './components/Lobby.svelte';
   import GameBoard from './components/GameBoard.svelte';
   import WinnerScreen from './components/WinnerScreen.svelte';
-  import WakeScreen from './components/WakeScreen.svelte';
   import Scoresheet from './components/Scoresheet.svelte';
   import SoloPlay from './components/SoloPlay.svelte';
-  import { askingSolo } from './offline/offlineGame';
+  import { askingSolo, forgetOfflineGame } from './offline/offlineGame';
   import { backToTable, page } from './utils/pages';
   import RunOver from './components/run/RunOver.svelte';
   import { reloadWhen } from './utils/savedApp';
@@ -18,7 +17,7 @@
   import { retryKeepAwake, setKeepAwake } from './utils/wakeLock';
   import { useInitialsIfMissing } from './avatarUtils';
   import './utils/installApp'; // catches the browser's install offer, which comes once, early
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { fly } from 'svelte/transition';
   import { setupSocketHandlers, cleanupSocketHandlers, registerErrorHandler } from './utils/socketHandlers';
 
@@ -36,16 +35,20 @@
   $: atTable = $page === 'scoresheet' || inGame || phase === 'winner' || (phase === 'lobby' && !!$localPlayer && isSeated($localPlayer));
   $: setKeepAwake($keepScreenOn && atTable);
 
-  /** Lost the connection somewhere you'd otherwise just be waiting (not in a game with other people). */
-  $: couldPlayOffline = phase === 'lobby';
-
   // Playing the computer goes straight into a game, so once it has been dealt, being back at its
   // lobby (the game was ended, or its start cancelled) means it's over.
   $: dealing = $page === 'offline' && phase === 'lobby' && !$gameState?.startCountdown;
   let dealt = false;
   $: if ($page !== 'offline' || !$gameState) dealt = false;
   else if ($gameState && !dealing) dealt = true;
-  else if ($gameState && dealt) backToTable();
+  else if ($gameState && dealt) void practiceOver();
+  /** Waits for this update to finish: changing page in the middle of one can leave the old screen up. */
+  async function practiceOver() {
+    await tick();
+    if ($page !== 'offline' || $gameState?.state !== 'lobby') return;
+    forgetOfflineGame(); // its last save may not have reached us yet
+    backToTable();
+  }
 
   // New versions: fine as soon as the page opens, or while it's put away at the lobby, but never during an online game.
   reloadWhen((untouched) => {
@@ -92,7 +95,7 @@
     <button class="btn btn-primary" type="button" on:click={() => window.location.reload()}>Try again</button>
   </main>
 {:else if !$gameState || dealing}
-  <WakeScreen reconnecting={everConnected} />
+  <main class="notice dealing" aria-busy="true"><p>Dealing you in…</p></main>
 {:else if phase === 'lobby'}
   <Lobby />
 {:else if inGame}
@@ -103,13 +106,8 @@
   <WinnerScreen />
 {/if}
 
-{#if $gameState && everConnected && !$localSocketId}
-  <div class="connection" role="status">
-    Reconnecting…
-    {#if couldPlayOffline}
-      <button type="button" on:click={() => askingSolo.set(true)}>Practice</button>
-    {/if}
-  </div>
+{#if $gameState && everConnected && !$localSocketId && !$connecting}
+  <div class="connection" role="status">Reconnecting…</div>
 {/if}
 
 {#if $askingSolo && !inGame}
@@ -151,6 +149,15 @@
     max-width: 36ch;
     color: var(--on-felt-muted);
   }
+  /* Only seen if it takes a moment. */
+  .dealing {
+    animation: appear 300ms 400ms ease-out both;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
   .connection {
     position: fixed;
     left: 50%;
@@ -163,21 +170,7 @@
     color: var(--on-felt);
     box-shadow: var(--shadow-chip);
     font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
     white-space: nowrap;
-  }
-  .connection button {
-    min-height: 40px;
-    margin: -0.1rem -0.7rem -0.1rem 0;
-    padding: 0 0.9rem;
-    border: 0;
-    border-radius: 999px;
-    background: var(--ice);
-    color: var(--ink);
-    font-weight: 700;
-    cursor: pointer;
   }
   .toasts {
     position: fixed;

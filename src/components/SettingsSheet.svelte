@@ -8,8 +8,8 @@
   import Icon from './ui/Icon.svelte';
   import type { GameSpeed } from '../../shared/types';
 
-  /** 'lobby' shows the target score; 'game' shows "end game". */
-  export let context: 'lobby' | 'game';
+  /** 'lobby' shows the target score; 'game' shows "end game"; 'scoresheet' puts its own settings in the slot. */
+  export let context: 'lobby' | 'game' | 'scoresheet';
   /** False while watching a game you're not in: only this device's own settings apply. */
   export let member = true;
 
@@ -78,7 +78,9 @@
       </fieldset>
     {/if}
 
-    {#if member}
+    <slot />
+
+    {#if member && context !== 'scoresheet'}
     <fieldset>
       <legend>Game pace {#if $page !== 'offline'}<span class="hint">for everyone at the table</span>{/if}</legend>
       <div class="segmented">
@@ -114,11 +116,13 @@
         <input type="range" min="0" max="100" step="5" bind:value={$musicVolume} />
         <output class="num">{$musicVolume}%</output>
       </label>
-      <label class="toggle">
-        <span>Flash the screen edge when it's my turn</span>
-        <input type="checkbox" bind:checked={$turnFlash} />
-        <span class="switch" aria-hidden="true"></span>
-      </label>
+      {#if context !== 'scoresheet'}
+        <label class="toggle">
+          <span>Flash the screen edge when it's my turn</span>
+          <input type="checkbox" bind:checked={$turnFlash} />
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+      {/if}
       {#if canKeepAwake}
         <label class="toggle">
           <span>Keep the screen on during games</span>

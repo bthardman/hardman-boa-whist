@@ -39,8 +39,8 @@ export const introDone = writable(false);
 export const watching = writable(false);
 
 /**
- * Back from practice or the scoresheet, with the game server still to answer: the lobby shows
- * straight away with just this device's person in it, until the real table arrives.
+ * The game server has still to answer: the lobby shows straight away with just this device's person in
+ * it, until the real table arrives (and everyone else who was waiting with it).
  */
 export const connecting = writable(false);
 

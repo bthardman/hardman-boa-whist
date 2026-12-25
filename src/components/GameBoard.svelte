@@ -10,6 +10,9 @@
   import BidModal from './BidModal.svelte';
   import Scoreboard from './Scoreboard.svelte';
   import SettingsSheet from './SettingsSheet.svelte';
+  import LeaveSheet from './ui/LeaveSheet.svelte';
+  import { backToTable, page } from '../utils/pages';
+  import { handsLasted } from '../../shared/run';
   import TricksSheet from './TricksSheet.svelte';
   import Icon from './ui/Icon.svelte';
   import BossIntro from './run/BossIntro.svelte';
@@ -43,6 +46,20 @@
 
   let scoreboardOpen = false;
   let settingsOpen = false;
+  let leaving = false;
+  $: practice = $page === 'offline';
+  /** No room for another button along the top: Settings moves in with the ways to leave. */
+  $: snug = practice && viewportW <= 520;
+  $: handsSoFar = state?.run ? handsLasted(state) : 0;
+  $: endingMeans = !state?.run
+    ? "It won't go in your stats."
+    : handsSoFar
+      ? `The ${handsSoFar === 1 ? 'hand' : `${handsSoFar} hands`} you've finished still ${handsSoFar === 1 ? 'counts' : 'count'}.`
+      : "You haven't finished a hand yet, so it won't count.";
+  function endPractice() {
+    leaving = false;
+    socket.emit('cancel_game', { roomId: $roomId }); // the app goes back to the menu once it's over
+  }
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   /** setTimeout that is cleared automatically when the board unmounts. */
@@ -437,6 +454,10 @@
     {/key}
 
     <header class="topbar">
+      <div class="lead">
+      {#if practice}
+        <button class="icon-btn" type="button" aria-label="Leave or end the game" on:click={() => (leaving = true)}><Icon name="close" /></button>
+      {/if}
       <div class="round">
         <span class="round-label num">{roundWord} {state.roundNumber}</span>
         <span class="round-meta">
@@ -446,6 +467,7 @@
             <span class="round-bids" title="Total bid against the 7 tricks">{bidBalanceLabel(players)}</span>
           {/if}
         </span>
+      </div>
       </div>
       <!-- Turn status lives in the shared top bar so it never looks attached to a player's seat. -->
       <div class="status" class:mine={isLocalTurn} role="status" aria-live="polite">
@@ -457,9 +479,11 @@
         <button class="icon-btn" type="button" aria-label={run ? 'Your run' : 'Scores'} on:click={() => (run ? (runOpen = true) : (scoreboardOpen = true))}>
           <Icon name="scores" />
         </button>
-        <button class="icon-btn" type="button" aria-label="Settings" on:click={() => (settingsOpen = true)}>
-          <Icon name="settings" />
-        </button>
+        {#if !snug}
+          <button class="icon-btn" type="button" aria-label="Settings" on:click={() => (settingsOpen = true)}>
+            <Icon name="settings" />
+          </button>
+        {/if}
       </div>
       {#if run && $localPlayer}
         <div class="run-strip"><RunStrip {run} hand={state.roundNumber} player={$localPlayer} on:open={() => (runOpen = true)} /></div>
@@ -606,10 +630,13 @@
     {/if}
 
     {#if showSummary && run && $localPlayer}
-      <HandOver {run} player={$localPlayer} {secondsLeft} on:deal={dealNextRound} on:pick={(e) => pickCharm(e.detail.charm, e.detail.drop)} />
+      <HandOver {run} player={$localPlayer} {secondsLeft} on:leave={() => (leaving = true)} on:deal={dealNextRound} on:pick={(e) => pickCharm(e.detail.charm, e.detail.drop)} />
     {:else if showSummary}
       <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="round-title">
         <div class="sheet summary">
+          {#if practice}
+            <button class="close corner" type="button" aria-label="Leave or end the game" on:click={() => (leaving = true)}><Icon name="close" /></button>
+          {/if}
           <h2 id="round-title">Round {state.roundNumber} scores</h2>
           <p class="summary-sub">Hit your bid exactly to score a point.</p>
           <table>
@@ -698,6 +725,18 @@
       </div>
     {/if}
 
+    {#if leaving}
+      <LeaveSheet title={run ? 'Leave your run?' : 'Leave this game?'} on:close={() => (leaving = false)}>
+        <button class="btn btn-primary btn-block" type="button" on:click={backToTable}>Exit to the menu</button>
+        <p>It's saved, so you can carry on later.</p>
+        <button class="btn btn-danger btn-block" type="button" on:click={endPractice}>{run ? 'End run' : 'End game'}</button>
+        <p>{endingMeans}</p>
+        {#if snug}
+          <button class="btn btn-ghost btn-block" type="button" on:click={() => ((leaving = false), (settingsOpen = true))}><Icon name="settings" size={20} /> Settings</button>
+        {/if}
+      </LeaveSheet>
+    {/if}
+
     {#if settingsOpen}
       <SettingsSheet context="game" member={!spectating} on:close={() => (settingsOpen = false)} />
     {/if}
@@ -722,6 +761,15 @@
     align-items: center;
     gap: 0.75rem;
     padding: 10px 16px 4px;
+  }
+  .lead {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+  .lead .icon-btn {
+    flex: 0 0 auto;
   }
   .round {
     display: flex;
@@ -1095,6 +1143,13 @@
     color: var(--ink-soft);
     cursor: pointer;
   }
+  .close.corner {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 44px;
+    height: 44px;
+  }
   .close:hover {
     background: var(--paper-line);
   }
@@ -1308,12 +1363,12 @@
       row-gap: 0;
       padding-top: 4px;
     }
-    .round,
+    .lead,
     .status,
     .actions {
       grid-row: 1;
     }
-    .round {
+    .lead {
       grid-column: 1;
     }
     .status {

@@ -42,6 +42,15 @@ export function setUpNewGame(setup: SoloSetup): void {
   newGame = setup;
 }
 
+/** The saved game is over: nothing to carry on. */
+export function forgetOfflineGame(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* storage blocked */
+  }
+}
+
 /** Starting something else ends a run that was part-way through. It still counts. */
 function giveUpRun() {
   const run = gameInProgress(readSaved());
@@ -49,11 +58,7 @@ function giveUpRun() {
   if (!record) return;
   recordRun(record);
   saveOfflineGame(record);
-  try {
-    localStorage.removeItem(KEY); // so it can't be counted twice
-  } catch {
-    /* storage blocked */
-  }
+  forgetOfflineGame(); // so it can't be counted twice
 }
 
 /** `onFail` is called if the game can't run here (e.g. a very old browser), `onNothing` if there isn't one to play. */

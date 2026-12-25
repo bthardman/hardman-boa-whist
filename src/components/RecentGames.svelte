@@ -15,15 +15,15 @@
 
 <ol class="games">
   {#each games as game (game.id)}
-    {@const winner = game.players.find((p) => p.place === 1)}
+    {@const winners = game.players.filter((p) => p.place === 1)}
     <li>
       <div class="game-head">
         <span class="when">{when(game.endedAt)}</span>
             {#if game.kind === 'local'}<span class="tag local">In person</span>{/if}
         {#if game.level}<span class="tag">Level {game.level}</span>{:else if game.botDifficulty}<span class="tag">{difficultyLabel[game.botDifficulty]} computer</span>{/if}
       </div>
-      {#if winner}
-        <p class="winner"><Icon name="trophy" size={16} /> <strong>{winner.name}</strong> won · first to {game.winningScore} · {game.rounds} {game.rounds === 1 ? 'round' : 'rounds'}</p>
+      {#if winners.length}
+        <p class="winner"><Icon name="trophy" size={16} /> <strong>{winners.map((p) => p.name).join(' and ')}</strong> {winners.length > 1 ? 'shared the win' : 'won'} · {winners[0].score < game.winningScore ? 'ended early' : `first to ${game.winningScore}`} · {game.rounds} {game.rounds === 1 ? 'round' : 'rounds'}</p>
       {/if}
       <ul class="scores">
         {#each game.players as p}

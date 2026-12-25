@@ -10,7 +10,7 @@ import { setUpNewGame, startOfflineGame, stopOfflineGame } from '../offline/offl
 import type { SoloSetup } from '../offline/saved';
 import { asPlayer, me, sittingOut } from './me';
 import { showToast } from './toast';
-import { wakeServer } from './wakeServer';
+import { reachTable, unreachable } from './reachTable';
 
 export type Page = 'table' | 'offline' | 'scoresheet';
 const pageFromAddress = (): Page =>
@@ -71,12 +71,16 @@ function lobbyWhileConnecting(): GameState {
   };
 }
 
-/** Back to the online table. The server may have gone to sleep, so don't make anyone wait for it. */
-function returnToTable() {
+function showLobbyWhileConnecting() {
   connecting.set(true);
   gameState.set(lobbyWhileConnecting());
+}
+
+/** To the online table. The server may be asleep, so don't make anyone wait for it. */
+function returnToTable() {
+  showLobbyWhileConnecting();
   socket.connect();
-  void wakeServer(() => !get(connecting));
+  reachTable(atTable);
 }
 for (const changed of [me, sittingOut]) {
   changed.subscribe(() => {
@@ -114,5 +118,25 @@ page.subscribe((next) => {
   clearTable();
   if (next === 'table') returnToTable();
 });
+
+/** Nothing left to wait for: the real table is on screen, or they've gone to another page. */
+const atTable = () => current !== 'table' || (socket.connected && !!get(gameState) && !get(connecting));
+
+// Lost the table while waiting in the lobby: everyone else goes, and it says what's wrong. You can still
+// practice or use the scoresheet, and the real table takes over again as soon as it answers.
+unreachable.subscribe((problem) => {
+  if (!problem || current !== 'table' || get(connecting) || socket.connected) return;
+  const state = get(gameState);
+  if (state?.state !== 'lobby') return; // in a game with other people: keep it on screen and keep trying
+  onlineRoom = get(roomId);
+  lastOnline = state;
+  showLobbyWhileConnecting();
+});
+// Losing the connection in the lobby.
+localSocketId.subscribe((id) => {
+  if (!id && current === 'table' && !get(connecting) && get(gameState)?.state === 'lobby') reachTable(atTable);
+});
+// Opening the app: the lobby's there straight away, and the real table takes its place when it answers.
+if (current === 'table') returnToTable();
 
 window.addEventListener('hashchange', () => page.set(pageFromAddress()));

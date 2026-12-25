@@ -3,13 +3,14 @@
   import { createEventDispatcher } from 'svelte';
   import { BOSSES, CHARMS, MAX_CHARMS, getsHarderAfter, type CharmId, type Run } from '../../../shared/run';
   import type { Player } from '../../../shared/types';
+  import Icon from '../ui/Icon.svelte';
   import Lives from './Lives.svelte';
 
   export let run: Run;
   export let player: Player;
   export let secondsLeft: number;
 
-  const dispatch = createEventDispatcher<{ deal: void; pick: { charm: CharmId | null; drop?: CharmId } }>();
+  const dispatch = createEventDispatcher<{ leave: void; deal: void; pick: { charm: CharmId | null; drop?: CharmId } }>();
   $: result = run.result;
   $: boss = result?.boss ? BOSSES[result.boss] : null;
   $: full = run.charms.length >= MAX_CHARMS;
@@ -34,6 +35,7 @@
 {#if result}
   <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="hand-title">
     <div class="sheet over" class:picking={!!run.offer}>
+      <button class="leave" type="button" aria-label="Leave or end the run" on:click={() => dispatch('leave')}><Icon name="close" /></button>
       <div class="how">
         <h2 id="hand-title" class:missed={!result.made}>{title}</h2>
         <p>You bid <strong class="num">{result.bid}</strong> and won <strong class="num">{result.won}</strong>. {outcome}</p>
@@ -82,6 +84,25 @@
     display: grid;
     justify-items: center;
     gap: 0.55rem;
+  }
+  /* In the corner, over the edge of the title's space, so it takes no room of its own. */
+  .leave {
+    position: absolute;
+    z-index: 1;
+    top: 4px;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ink-soft);
+    cursor: pointer;
+  }
+  h2 {
+    padding: 0 26px;
   }
   h2.missed {
     color: #a5202f;

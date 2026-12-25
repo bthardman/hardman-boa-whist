@@ -24,8 +24,8 @@ Each player uses their own phone. Open the link and you drop in at the table; th
 
 ### 1. Join the table
 
-1. Everyone opens **https://hardman-boa-whist.pages.dev/** on their own phone or computer. If nobody has played for a while, the game server takes up to a minute to wake up; you'll see the logo with the family's faces circling it until it's ready.
-2. Tap the logo to get past the intro.
+1. Everyone opens **https://hardman-boa-whist.pages.dev/** on their own phone or computer. If nobody has played for a while, the game server takes up to a minute to wake up, but you don't have to wait for it.
+2. Tap the logo to get to the table. While the server wakes you can pick who you are, practice or use the scoresheet, and everyone who's waiting joins the same table once it's ready. If there's no internet, a red banner says so.
 3. The first time, tap who you are. Your device remembers you, so from then on your character **drops in at the table by itself**, on everyone's screen. Tap your character to make it jump.
 4. When at least two people are there, anyone can press **Play**. There's a 3-second countdown, and anyone can cancel it. It's also cancelled automatically if someone joins, leaves or drops their connection. On your own, **Play** starts a [practice game](#practice) instead.
 
@@ -216,9 +216,9 @@ Hearts are always trumps, and the bids still can't add up to 7. Ending a run ear
 Practice games run on your own device, so they **need no signal**: they work on the Underground.
 
 1. **Open the game once while you have signal.** It saves itself to your device (about 3 MB) and says so. After that it opens with no signal, any time. Installing it as an app is a good idea, and on an iPhone or iPad it's the reliable way: Safari can clear the saved copy if you don't open the game for about a week. The installed app keeps its own copy, so open it once with signal after installing.
-2. With no connection you get a **Practice** button instead of the table.
+2. With no connection, press **Play** as usual: it starts a practice game.
 
-The game is saved after every move, so you can lock your phone, switch apps or close it and **carry on** later. It also stands still while it's off screen. Finished games go into your **Practice** stats, waiting on the device until you're back online.
+The game is saved after every move, so you can lock your phone, switch apps or close it and **carry on** later. The **×** at the top of the game is the way out: exit to the menu and keep the game, or end it. It also stands still while it's off screen. Finished games go into your **Practice** stats, waiting on the device until you're back online.
 
 Computer players only appear in practice, never at the family table. They show up as **Player 2**, **Player 3** and so on, each a robot in its own colour. They follow the same rules as everyone else:
 
@@ -232,12 +232,15 @@ When there's a new version, the app updates itself the next time you open it wit
 
 ## Scoresheet for real cards
 
-Playing in person? Tap **Scoresheet** in the lobby (or on the "waking up" screen: it doesn't need the game server, or any signal once the app is [saved to your device](#practice)) and one person keeps score.
+Playing in person? Tap **Scoresheet** in the lobby (it doesn't need the game server, or any signal once the app is [saved to your device](#practice)) and one person keeps score.
 
 1. **Seat everyone.** Tap yourself, then everyone clockwise. Add visitors by name, and tap two seats on the table to swap them. Choose the points to win.
 2. **Draw the first dealer.** It's picked at random, and the deal then moves one seat clockwise after every hand. Everyone's character stands round the table, and the dealer deals the cards out.
 3. **Enter the bids.** It asks each person in turn, starting on the dealer's left. The dealer bids last and can't make the total 7. Tap a face to change a bid.
 4. **After the hand,** tap **Score the hand**, then everyone who got their bid and save. Points are added and the deal moves on. The first to the target with a clear lead wins.
+5. **Stop whenever you like.** The **×** at the top lets you **end the game there and save it** (whoever's in front wins, and a tie is shared), or **exit to the menu** and carry on later.
+
+Changed your mind about how long to play? **Settings** has the points to win. It can only go to more than the top score, so changing it never finishes the game.
 
 **Undo** steps back as far as you need. **Sheet** shows the game written out like a paper scoresheet: a column each with their picture at the top, the bid small in the corner, the running score big, and who dealt down the side. Tap an old result to correct it. **Table** swaps back to everyone round the table; you can enter bids and results on either. The cards the characters play are only for show: the app never sees your real ones. The game is saved on the device after every tap, so a locked phone or a refresh loses nothing.
 

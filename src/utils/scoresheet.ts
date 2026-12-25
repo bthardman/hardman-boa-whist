@@ -21,7 +21,12 @@ export type Sheet = {
   bids: (number | null)[];
   /** Who got their bid, while the hand's results are being entered. */
   marking: boolean[] | null;
+  /** Stopped early: whoever was in front wins. */
+  ended?: boolean;
 };
+
+/** The most points a game can be played to (the stats don't take more). */
+export const MAX_TARGET = 20;
 
 export const emptySheet = (): Sheet => ({ id: '', players: [], target: 5, firstDealer: null, rounds: [], bids: [], marking: null });
 
@@ -29,7 +34,7 @@ export const emptySheet = (): Sheet => ({ id: '', players: [], target: 5, firstD
 export function startSheet(sheet: Sheet, draw: number, id = ''): Sheet {
   const n = sheet.players.length;
   const firstDealer = Math.min(n - 1, Math.floor(draw * n));
-  return { ...sheet, id, firstDealer, rounds: [], bids: sheet.players.map(() => null), marking: null };
+  return { ...sheet, id, firstDealer, rounds: [], bids: sheet.players.map(() => null), marking: null, ended: false };
 }
 
 /** This hand's dealer: one seat further clockwise after every hand. */
@@ -103,12 +108,33 @@ export function runningScores(sheet: Sheet): number[][] {
   });
 }
 
-/** The winning seat: at the target or beyond with a clear lead. A tie at the top plays on. */
-export function winnerOf(sheet: Sheet): number | null {
+/** Everyone with the most points. Nobody, until somebody has scored. */
+export function leadersOf(sheet: Sheet): number[] {
   const scores = scoresOf(sheet);
   const best = Math.max(0, ...scores);
-  if (best < sheet.target || scores.filter((s) => s === best).length > 1) return null;
-  return scores.indexOf(best);
+  return best ? sheet.players.map((_, seat) => seat).filter((seat) => scores[seat] === best) : [];
+}
+
+/**
+ * The winning seat: at the target or beyond with a clear lead, and a tie at the top plays on.
+ * In a game stopped early it's whoever was in front (null if they tied).
+ */
+export function winnerOf(sheet: Sheet): number | null {
+  const leaders = leadersOf(sheet);
+  if (leaders.length !== 1) return null;
+  return sheet.ended || scoresOf(sheet)[leaders[0]] >= sheet.target ? leaders[0] : null;
+}
+
+export const isOver = (sheet: Sheet): boolean => !!sheet.ended || winnerOf(sheet) !== null;
+
+/** Stops the game here. The hand being played doesn't count. */
+export const endSheet = (sheet: Sheet): Sheet => ({ ...sheet, ended: true, bids: sheet.players.map(() => null), marking: null });
+
+/** The lowest target a game can be changed to part-way through: one more than the top score, so it never ends the game. */
+export const lowestTarget = (sheet: Sheet): number => Math.max(0, ...scoresOf(sheet)) + 1;
+
+export function setTarget(sheet: Sheet, target: number): Sheet {
+  return target === sheet.target || isOver(sheet) || target < lowestTarget(sheet) || target > MAX_TARGET ? sheet : { ...sheet, target };
 }
 
 /** Could 7 tricks have been shared out so that exactly these people got their bids? Catches slips. */
@@ -126,8 +152,9 @@ export function resultPossible(bids: number[], made: boolean[]): boolean {
 
 /** The finished game as a stats record, tagged as played in person. Null until somebody has won. */
 export function recordOf(sheet: Sheet, endedAt: number): GameRecord | null {
-  const winner = winnerOf(sheet);
-  if (winner === null) return null;
+  // Stopped early with a tie at the top: they all came first, so they share the win.
+  const winner = isOver(sheet) ? leadersOf(sheet)[0] : undefined;
+  if (winner === undefined) return null;
   const scores = scoresOf(sheet);
   return {
     id: sheet.id,

@@ -6,15 +6,14 @@
   import { fade } from 'svelte/transition';
   import { headForKey } from '../avatarUtils';
   import { avatarFrame } from '../utils/avatarFrame';
-  import { REACHED, REACH_EASING, dealFlights, isCalm, newId, type Flight, type Point } from '../utils/characterMotion';
-  import { SUIT_SYMBOL, TRICKS_PER_ROUND } from '../utils/gameUtils';
-  import { pretendHand, type PretendTrick } from '../utils/pretendHand';
+  import { dealFlights, isCalm, newId, type Flight, type Point } from '../utils/characterMotion';
+  import { TRICKS_PER_ROUND } from '../utils/gameUtils';
   import { profiles } from '../utils/profiles';
   import type { SheetPlayer } from '../utils/scoresheet';
   import { soundEffects } from '../utils/soundEffects';
   import CharacterTable from './CharacterTable.svelte';
   import FlyingCards from './FlyingCards.svelte';
-  import Reach from './Reach.svelte';
+  import PretendPlay from './PretendPlay.svelte';
   import Icon from './ui/Icon.svelte';
 
   export let players: SheetPlayer[];
@@ -63,12 +62,8 @@
   // ---------------------------------------------------------------------------
   /** Cards in the air, face down. */
   let flights: Flight[] = [];
-  /** The trick on the table. */
-  let trick: PretendTrick['plays'] = [];
-  /** Who's grabbing the trick. */
-  let taking: number | null = null;
-  /** An arm out over the table: throwing in a card, or grabbing the trick. */
-  let arm: { id: number; seat: number; from: Point; to: Point; ms: number } | null = null;
+  /** Whose arm is out over the table: throwing in a card, or grabbing the trick. */
+  let reaching: string | null = null;
   /** Seats with a "+1" floating up. */
   let plusOnes: number[] = [];
 
@@ -84,9 +79,6 @@
     timers.forEach(clearTimeout);
     timers.clear();
     flights = [];
-    trick = [];
-    taking = null;
-    arm = null;
     plusOnes = [];
   }
   onDestroy(clearShow);
@@ -98,38 +90,6 @@
   function deal(from: number) {
     if (calm) return;
     flights = dealFlights(players.map((_, seat) => shoulderOf(seat)), from, TRICKS_PER_ROUND);
-  }
-
-  /** One card every so often, however many are playing. */
-  const TURN_MS = 1100;
-  const REACH_MS = 700;
-  const GRAB_MS = 1000;
-  /** Something to watch while the real hand is played: trick after trick until it's time to score. */
-  function playOn(leader: number) {
-    if (calm) return;
-    const tricks = pretendHand(players.length, leader);
-    let t = 0;
-    const nextTrick = () => {
-      const { plays, winner: takes } = tricks[t++];
-      plays.forEach((play, i) =>
-        later(() => {
-          trick = [...trick, play];
-          arm = { id: newId(), seat: play.seat, from: shoulderOf(play.seat), to: landing(play.seat), ms: REACH_MS };
-        }, i * TURN_MS)
-      );
-      const allIn = plays.length * TURN_MS + 300;
-      later(() => {
-        taking = takes;
-        arm = { id: newId(), seat: takes, from: shoulderOf(takes), to: table.tableSpot(players[takes].key, 0), ms: GRAB_MS };
-      }, allIn);
-      later(() => {
-        trick = [];
-        taking = null;
-        if (t < tricks.length) nextTrick();
-        else playOn(takes);
-      }, allIn + GRAB_MS + 350);
-    };
-    nextTrick();
   }
 
   /** The hand's over: every card is swept off the table, left to right, as if by someone's arm. */
@@ -167,7 +127,6 @@
     const justSaved = before?.stage === 'marking' && handNow === before.hand + 1;
     if (justSaved && lastMade) celebrate(lastMade);
     if (now === 'bidding' && bids.every((b) => b === null)) later(() => dealer !== null && deal(dealer), justSaved ? 1000 : 250);
-    else if (now === 'playing') later(() => dealer !== null && playOn((dealer + 1) % players.length), 700);
     else if (now === 'marking' && before?.stage === 'playing') sweep();
     else if (now === 'won') later(party, justSaved ? 1200 : 300);
   }
@@ -179,31 +138,6 @@
   onMount(() => void (ready = true));
   $: if (ready) show(stage, hand);
 
-  /** A card goes out in someone's hand, stays where they drop it, and leaves in the winner's. */
-  function played(node: HTMLElement, { seat }: { seat: number; taker: number | null }) {
-    const [x, y] = shoulderOf(seat);
-    const [restX, restY] = landing(seat);
-    const [midX, midY] = table.tableSpot(players[seat].key, 0.15);
-    const rest = `translate(${restX}px, ${restY}px) rotate(${((seat * 47) % 30) - 15}deg)`;
-    node.style.transform = rest;
-    node.animate([{ transform: `translate(${x}px, ${y}px) rotate(-60deg) scale(0.7)` }, { transform: rest }], { duration: REACH_MS * REACHED, easing: REACH_EASING });
-    return {
-      update({ taker }: { seat: number; taker: number | null }) {
-        if (taker === null) return;
-        const [tx, ty] = shoulderOf(taker);
-        node.animate(
-          [
-            { transform: rest },
-            { transform: `translate(${midX}px, ${midY}px) rotate(${seat * 9 - 20}deg)`, offset: REACHED, easing: 'ease-in-out' },
-            { transform: `translate(${tx}px, ${ty}px) scale(0.5)`, opacity: 1, offset: 0.97 },
-            { transform: `translate(${tx}px, ${ty}px) scale(0.5)`, opacity: 0 }
-          ],
-          { duration: GRAB_MS, fill: 'forwards' }
-        );
-      }
-    };
-  }
-  const isRed = (suit: string) => suit === 'hearts' || suit === 'diamonds';
 </script>
 
 <div class="scoring" class:resting={!action}>
@@ -213,7 +147,8 @@
     {entrance}
     compact={stage === 'setup' || stage === 'won'}
     active={stage === 'won' ? null : active}
-    reaching={arm?.seat ?? null}
+    deck={false}
+    reaching={players.findIndex((p) => p.key === reaching)}
     tappable={() => !!action}
     label={(seat) => (players[seat], scores, bids, marking, dealer, action, describe(seat))}
     pressed={(seat) => marking?.[seat]}
@@ -223,13 +158,8 @@
   >
     <svelte:fragment slot="middle">
       {#if stage !== 'playing'}<div class="words"><slot /></div>{/if}
-      {#each trick as play (play.card.id)}
-        <span class="card face" class:red={isRed(play.card.suit)} use:played={{ seat: play.seat, taker: taking }} aria-hidden="true">
-          <b>{play.card.value}</b>{SUIT_SYMBOL[play.card.suit]}
-        </span>
-      {/each}
-      {#if arm}
-        {#key arm.id}<Reach from={arm.from} to={arm.to} ms={arm.ms} on:done={() => (arm = null)} />{/key}
+      {#if stage === 'playing' && ready && dealer !== null}
+        {#key hand}<PretendPlay {table} keys={players.map((p) => p.key)} leader={dealer + 1} bind:reaching />{/key}
       {/if}
       <FlyingCards bind:flights />
     </svelte:fragment>
@@ -261,31 +191,6 @@
     width: max(130px, calc(var(--w) * 1.5));
     transform: translate(-50%, -62%);
     text-align: center;
-  }
-  .card {
-    --card: calc(var(--w) * 0.28);
-    position: absolute;
-    left: calc(var(--card) / -2);
-    top: calc(var(--card) * -0.7);
-    width: var(--card);
-    height: calc(var(--card) * 1.4);
-    border-radius: calc(var(--card) * 0.14);
-  }
-  .face {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    background: #fbfdfe;
-    color: #14283a;
-    box-shadow: 0 2px 5px rgba(3, 14, 24, 0.45);
-    font-size: calc(var(--card) * 0.56);
-    line-height: 0.95;
-  }
-  .face b {
-    font-family: var(--font-display);
-  }
-  .face.red {
-    color: #d5263c;
   }
   .points {
     color: #ffd36b;

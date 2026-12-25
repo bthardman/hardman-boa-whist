@@ -30,9 +30,11 @@
   export let cheering: (i: number) => boolean = () => false;
   export let dimmed: (i: number) => boolean = () => false;
   /** Whose arm is out over the table (drawn by the parent, so it isn't drawn at their side too). */
-  export let reaching: number | null = null;
+  export let reaching = -1;
   /** Everyone already here drops in when the table appears. People who arrive later always do. */
   export let entrance = true;
+  /** The pile of cards in the middle. */
+  export let deck = true;
   /** Heads only when there's very little height (setting up the scoresheet on a small phone). */
   export let compact = false;
 
@@ -126,9 +128,10 @@
     return [spot.offsetLeft + width * (0.5 + side) - middle.offsetLeft, spot.offsetTop + spot.offsetHeight - width * 0.4 - middle.offsetTop];
   }
   let tableTop: SVGElement;
+  export const tableWidth = (): number => tableTop?.getBoundingClientRect().width ?? 0;
   /** A place on the table, on someone's side of it: 0 is the centre, 1 is the edge. */
   export function tableSpot(key: string, out: number): Point {
-    const width = tableTop?.getBoundingClientRect().width ?? 0;
+    const width = tableWidth();
     const [x, y] = shoulderOf(key);
     const angle = Math.atan2(y, x);
     return [Math.cos(angle) * width * 0.44 * out, width * (Math.sin(angle) * 0.18 * out - 0.06)];
@@ -144,7 +147,7 @@
       <ellipse cx="150" cy="68" rx="148" ry="66" fill="#8a5a36" />
       <ellipse cx="150" cy="67" rx="134" ry="57" fill="#17654f" />
       <ellipse cx="150" cy="67" rx="118" ry="48" fill="none" stroke="#fff" stroke-opacity="0.16" stroke-width="2" />
-      {#if !$$slots.middle}
+      {#if deck}
       <g transform="translate(150 66) scale(1 0.62)">
         <g fill="#f4f7fa" stroke="#0e2235" stroke-opacity="0.35">
           <rect x="-19" y="-27" width="38" height="54" rx="5" transform="rotate(-32) translate(-15 -4)" />

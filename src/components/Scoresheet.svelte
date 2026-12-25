@@ -16,15 +16,21 @@
   import {
     dealerOf,
     emptySheet,
+    endSheet,
     flipResult,
     forbiddenFor,
+    isOver,
     isSheet,
+    leadersOf,
+    lowestTarget,
+    MAX_TARGET,
     nextBidder,
     recordOf,
     resultPossible,
     saveRound,
     scoresOf,
     setBid,
+    setTarget,
     startSheet,
     totalOf,
     winnerOf,
@@ -35,7 +41,9 @@
   import BidSelector from './BidSelector.svelte';
   import ScoringTable from './ScoringTable.svelte';
   import ScoresheetGrid from './ScoresheetGrid.svelte';
+  import SettingsSheet from './SettingsSheet.svelte';
   import StatsSheet from './StatsSheet.svelte';
+  import LeaveSheet from './ui/LeaveSheet.svelte';
   import Icon from './ui/Icon.svelte';
 
   const STORAGE_KEY = 'boa_whist_scoresheet';
@@ -93,9 +101,45 @@
   }
   let statsOpen = false;
 
+  // Leaving: a game that's part-way through can wait here, or be ended and saved.
+  let leaving = false;
+  let confirmingRestart = false;
+  function leave() {
+    if (settingUp || over) return backToTable();
+    confirmingRestart = false;
+    leaving = true;
+  }
+  function endAndSave() {
+    leaving = false;
+    step(endSheet(sheet));
+    soundEffects.playGameEnd();
+  }
+  function startAgain() {
+    if (!confirmingRestart) return void (confirmingRestart = true);
+    leaving = false;
+    newTable();
+  }
+  const listNames = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+  $: leaders = leadersOf(sheet).map((seat) => sheet.players[seat].name);
+  $: topScore = Math.max(0, ...scores);
+
+  // Settings: the points to win can go up or down, but never low enough to finish the game.
+  let settingsOpen = false;
+  let target = 0;
+  function openSettings() {
+    target = sheet.target;
+    settingsOpen = true;
+  }
+  function closeSettings() {
+    settingsOpen = false;
+    const next = setTarget(sheet, target);
+    if (next !== sheet) step(next);
+  }
+
   $: settingUp = sheet.firstDealer === null;
   $: scores = scoresOf(sheet);
   $: winner = settingUp ? null : winnerOf(sheet);
+  $: over = !settingUp && isOver(sheet);
   $: dealer = settingUp ? null : dealerOf(sheet);
   $: bidding = editing ?? nextBidder(sheet);
   /** "Bids 9/7", then "2 over" once everyone has bid. */
@@ -107,7 +151,7 @@
     ? 'setup'
     : drawing !== null
       ? 'draw'
-      : winner !== null
+      : over
         ? 'won'
         : sheet.marking
           ? 'marking'
@@ -231,7 +275,7 @@
   }
   function saveHand() {
     step(saveRound(sheet));
-    if (winnerOf(sheet) !== null) soundEffects.playGameEnd();
+    if (isOver(sheet)) soundEffects.playGameEnd();
     else soundEffects.playHandWin();
   }
   function newTable() {
@@ -250,16 +294,17 @@
 
 <main class="sheet-page {stage}">
   <header class="top">
-    <button class="icon-btn" type="button" aria-label="Close the scoresheet" on:click={backToTable}><Icon name="close" /></button>
+    <button class="icon-btn" type="button" aria-label={settingUp || over ? 'Back to the menu' : 'Leave or end the game'} on:click={leave}><Icon name="close" /></button>
     <div class="title">
-      <h1>{settingUp ? 'Scoresheet' : winner !== null ? 'Final scores' : `Hand ${sheet.rounds.length + 1}`}</h1>
-      <p role={settingUp ? 'status' : undefined}>{settingUp ? setupHint : `First to ${sheet.target}${dealer !== null && drawing === null && winner === null ? ` · ${sheet.players[dealer].name} deals` : ''}`}</p>
+      <h1>{settingUp ? 'Scoresheet' : over ? 'Final scores' : `Hand ${sheet.rounds.length + 1}`}</h1>
+      <p role={settingUp ? 'status' : undefined}>{settingUp ? setupHint : `First to ${sheet.target}${dealer !== null && drawing === null && !over ? ` · ${sheet.players[dealer].name} deals` : ''}`}</p>
     </div>
     {#if !settingUp}
       <button class="icon-btn" type="button" aria-label="Undo" disabled={!past.length || drawing !== null} on:click={undo}><Icon name="undo" /></button>
       <button class="view" type="button" aria-label={paper ? 'Show everyone round the table' : 'Show the scoresheet'} disabled={drawing !== null} on:click={switchView}>
-        <Icon name={paper ? 'table' : 'sheet'} size={20} /> {paper ? 'Table' : 'Sheet'}
+        <Icon name={paper ? 'table' : 'sheet'} size={20} /> <span>{paper ? 'Table' : 'Sheet'}</span>
       </button>
+      <button class="icon-btn" type="button" aria-label="Settings" disabled={drawing !== null} on:click={openSettings}><Icon name="settings" /></button>
     {/if}
   </header>
 
@@ -270,7 +315,7 @@
         active={stage === 'bidding' ? bidding : null}
         on:seat={(e) => tapSeat(e.detail)}
         on:flip={(e) => step(flipResult(sheet, e.detail.round, e.detail.seat))}
-        on:restart={newTable}
+        on:end={leave}
       />
     {:else}
     <ScoringTable
@@ -336,7 +381,7 @@
         {/each}
         <div class="target" role="group" aria-label="Points to win">
           <span>First to</span>
-          {#each [1, 2, 3, 4, 5] as n}
+          {#each [...new Set([1, 2, 3, 4, 5, sheet.target])] as n}
             <button type="button" class="num" class:on={sheet.target === n} aria-pressed={sheet.target === n} on:click={() => (sheet = { ...sheet, target: n })}>{n}</button>
           {/each}
         </div>
@@ -368,12 +413,12 @@
       <button class="btn btn-primary btn-block" type="button" on:click={saveHand}>
         {gotIt === 0 ? 'Nobody got it: save' : `Save: ${gotIt} got ${gotIt === 1 ? 'their bid' : 'their bids'}`}
       </button>
-    {:else if winner !== null}
+    {:else if over}
       <div class="paper">
-        <h2 class="wins"><Icon name="trophy" size={26} /> {sheet.players[winner].name} wins!</h2>
+        <h2 class="wins"><Icon name="trophy" size={26} /> {winner !== null ? `${sheet.players[winner].name} wins!` : `${listNames(leaders)} tie!`}</h2>
         <ol class="standings">
           {#each standings as s (s.key)}
-            <li class:first={s.seat === winner}><span>{s.name}</span><span class="num">{s.score}</span></li>
+            <li class:first={s.score === topScore}><span>{s.name}</span><span class="num">{s.score}</span></li>
           {/each}
         </ol>
       </div>
@@ -387,6 +432,36 @@
     {/if}
   </section>
 </main>
+
+{#if leaving}
+  <LeaveSheet title="Finished playing?" on:close={() => (leaving = false)}>
+    <button class="btn btn-primary btn-block" type="button" disabled={!leaders.length} on:click={endAndSave}>End here and save</button>
+    <p>
+      {#if leaders.length}
+        {listNames(leaders)} {leaders.length > 1 ? 'share the win' : 'wins'} with {topScore}.{sheet.bids.some((b) => b !== null) ? " The hand you're on won't count." : ''}
+      {:else}
+        Nobody has a point yet, so there's nothing to save.
+      {/if}
+    </p>
+    <button class="btn btn-ghost btn-block" type="button" on:click={backToTable}>Exit to the menu</button>
+    <p>The game stays here, so you can carry on later.</p>
+    <button class="btn btn-danger btn-block" type="button" on:click={startAgain}>{confirmingRestart ? 'Tap again to throw it away' : 'Start again without saving'}</button>
+  </LeaveSheet>
+{/if}
+
+{#if settingsOpen}
+  <SettingsSheet context="scoresheet" on:close={closeSettings}>
+    {#if !over}
+      <div class="goal" role="group" aria-label="Points to win">
+        <strong>Points to win</strong>
+        <button type="button" aria-label="One less" disabled={target <= lowestTarget(sheet)} on:click={() => target--}><Icon name="minus" /></button>
+        <output class="num" aria-live="polite">{target}</output>
+        <button type="button" aria-label="One more" disabled={target >= MAX_TARGET} on:click={() => target++}><Icon name="plus" /></button>
+        {#if topScore}<span>The top score is {topScore}, so it can be {lowestTarget(sheet)} or more.</span>{/if}
+      </div>
+    {/if}
+  </SettingsSheet>
+{/if}
 
 {#if statsOpen}
   <StatsSheet where="local" on:close={() => (statsOpen = false)} />
@@ -446,6 +521,46 @@
   }
   .view:disabled {
     opacity: 0.4;
+  }
+  .goal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 0;
+    border-top: 1px solid var(--paper-line);
+    color: var(--ink);
+  }
+  .goal strong {
+    flex: 1;
+    line-height: 1.15;
+  }
+  .goal span {
+    flex: 1 0 100%;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+  }
+  .goal button {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--ink);
+    color: var(--ice);
+    cursor: pointer;
+  }
+  .goal button:disabled {
+    background: #e4ebf2;
+    color: #9aabba;
+    cursor: default;
+  }
+  .goal output {
+    min-width: 1.4em;
+    text-align: center;
+    font-size: 1.9rem;
+    line-height: 1;
   }
   .board {
     min-height: 0;
@@ -707,7 +822,16 @@
     white-space: nowrap;
   }
 
+  /* Just the picture, so the hand and the points to win have room. */
   @media (max-width: 520px) {
+    .view {
+      width: 44px;
+      padding: 0;
+      justify-content: center;
+    }
+    .view span {
+      display: none;
+    }
     .tray {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }

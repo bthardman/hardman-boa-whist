@@ -14,6 +14,7 @@
   import { soundEffects } from '../utils/soundEffects';
   import { showToast } from '../utils/toast';
   import { openPage, page } from '../utils/pages';
+  import { unreachable } from '../utils/reachTable';
   import SettingsSheet from './SettingsSheet.svelte';
   import GuestSheet from './GuestSheet.svelte';
   import Plaza from './Plaza.svelte';
@@ -154,9 +155,19 @@
     else sittingOut.set(false);
   }
 
-  let noInternet = !navigator.onLine;
+  $: problem = $connecting && !seatsHidden ? $unreachable : null;
+  /** Said only if the server doesn't answer straight away. */
+  let slow = false;
+  let slowTimer: ReturnType<typeof setTimeout> | undefined;
+  $: watchWait($connecting);
+  function watchWait(waiting: boolean) {
+    clearTimeout(slowTimer);
+    slow = false;
+    if (waiting) slowTimer = setTimeout(() => (slow = true), 1500);
+  }
+  onDestroy(() => clearTimeout(slowTimer));
   $: status = $connecting
-    ? noInternet ? 'No internet connection. You can still practice.' : 'Connecting to the table… You can practice while you wait.'
+    ? slow ? "The table's waking up. You'll join it by yourself." : ''
     : elsewhere && $me
     ? `${nameOfMe($me)} is already here on another device.`
     : full
@@ -205,7 +216,7 @@
   }
 
   $: startLabel = iAmSeated
-    ? $connecting ? 'Practice' : solo ? 'Play' : `Play with ${seatedCount} people`
+    ? solo ? 'Play' : `Play with ${seatedCount} people`
     : elsewhere && $me ? `Not ${nameOfMe($me)}?` : full ? 'The table is full' : !$me || $sittingOut ? 'Join the table' : 'Joining…';
   $: startBlocked = introPlaying || (!iAmSeated && !elsewhere && (full || (!!$me && !$sittingOut)));
 
@@ -224,8 +235,6 @@
     if (countdownTimer) clearInterval(countdownTimer);
   });
 </script>
-
-<svelte:window on:online={() => (noInternet = false)} on:offline={() => (noInternet = true)} />
 
 <div class="lobby stage-{introStage}">
   {#if introStage === 'pending' || introStage === 'pending_shrink'}
@@ -276,7 +285,17 @@
   </header>
 
   <main class="seats" class:hidden={seatsHidden} aria-label="Waiting for the game">
-    <p class="lede" role="status">{seatsHidden ? '' : status}</p>
+    {#if problem}
+      <div class="banner" role="alert">
+        <Icon name="wifi-off" size={24} />
+        <p>
+          <strong>{problem === 'internet' ? 'No internet connection' : "Can't reach the game server"}</strong>
+          You can still practice or use the scoresheet.
+        </p>
+      </div>
+    {:else}
+      <p class="lede" role="status">{seatsHidden ? '' : status}</p>
+    {/if}
     <div class="scene">
       {#if $gameState && !seatsHidden}
         <Plaza players={seated} myId={$localPlayer?.playerId} />
@@ -424,6 +443,31 @@
     text-align: center;
     line-height: 1.3;
     color: var(--on-felt-muted);
+  }
+  .banner {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    width: fit-content;
+    max-width: min(100%, 460px);
+    margin: 0.5rem auto 0.2rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: 14px;
+    background: #b3263a;
+    color: #fff;
+    box-shadow: var(--shadow-chip);
+  }
+  .banner :global(svg) {
+    flex: 0 0 auto;
+  }
+  .banner p {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.25;
+  }
+  .banner strong {
+    display: block;
+    font-size: 1.05rem;
   }
   .scene {
     min-height: 0;
