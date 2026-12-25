@@ -63,6 +63,10 @@ export function profileIdOf(key: string): string | null {
   return isRandomId(id) ? id : null;
 }
 
+/** Who a player is in the stats. */
+export const statsKeyOfPlayer = (p: Player): string =>
+  p.isBot ? `bot:${p.botName}` : p.guestName ? `guest:${p.guestName.toLowerCase()}` : p.profile ? profileKey(p.profile.id) : p.selectedAvatar;
+
 export const MAX_GUEST_NAME_LENGTH = 16;
 
 /**

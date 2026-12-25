@@ -350,7 +350,7 @@
       {@const forbidden = forbiddenFor(sheet, bidding)}
       <div class="paper">
         <h2>What does {sheet.players[bidding].name} bid?</h2>
-        <BidSelector {forbidden} on:bid={(e) => bid(e.detail.bid)} />
+        <BidSelector forbidden={forbidden === null ? [] : [forbidden]} on:bid={(e) => bid(e.detail.bid)} />
         <p class="note">
           {#if forbidden !== null}
             Bidding last, so not {forbidden}: that would make the total {TRICKS_PER_ROUND}.

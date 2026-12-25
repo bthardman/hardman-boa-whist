@@ -3,6 +3,7 @@
 import type { Server, Socket } from 'socket.io';
 import type { RoundLogEntry } from './bot/index.ts';
 import type { GameRecord } from '../shared/stats.ts';
+import type { RunRecord } from '../shared/run.ts';
 import type { SeatTally } from './stats.ts';
 import type { SettingsStore } from './settings.ts';
 import { RoomManager } from './utils/roomManager.ts';
@@ -16,6 +17,8 @@ export type Timings = {
   absentAutoplayMs: number;
   /** A computer player's "thinking" pause before it moves (scaled by game pace, plus a little randomness). */
   botThinkMs: number;
+  /** Extra time before the first bid of a boss hand, while its twist is announced (scaled by game pace). */
+  bossIntroMs: number;
   /** How long a finished trick stays on the table (scaled by game pace). */
   trickPauseMs: number;
   /** How long the round scores show before the next deal (scaled by game pace). */
@@ -31,6 +34,7 @@ export const DEFAULT_TIMINGS: Timings = {
   startCountdownMs: 3_000,
   absentAutoplayMs: 20_000,
   botThinkMs: 1_100,
+  bossIntroMs: 2_600,
   trickPauseMs: 5_000,
   roundSummaryMs: 15_000,
   practiceIdleMs: 10 * 60_000,
@@ -65,6 +69,8 @@ export type Ctx = {
   tallies: Map<string, SeatTally[]>;
   /** Where finished games are sent for stats (unset: stats are off, e.g. local play). */
   reportGame?: (record: GameRecord) => void;
+  /** Where finished runs go (practice only, see shared/run.ts). */
+  reportRun?: (record: RunRecord) => void;
   /** Where the family table's settings are saved (unset: they last until the server restarts). */
   settingsStore?: SettingsStore;
   settingsSaveTimer?: Timer;

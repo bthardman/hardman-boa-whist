@@ -9,6 +9,7 @@
   import SoloPlay from './components/SoloPlay.svelte';
   import { askingSolo } from './offline/offlineGame';
   import { backToTable, page } from './utils/pages';
+  import RunOver from './components/run/RunOver.svelte';
   import { reloadWhen } from './utils/savedApp';
   import './utils/localGames'; // sends any finished scoresheet and offline games still waiting for a connection
   import { soundEffects } from './utils/soundEffects';
@@ -96,6 +97,8 @@
   <Lobby />
 {:else if inGame}
   <GameBoard />
+{:else if phase === 'winner' && $gameState.run}
+  <RunOver />
 {:else if phase === 'winner'}
   <WinnerScreen />
 {/if}

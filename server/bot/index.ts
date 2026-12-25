@@ -1,6 +1,6 @@
 // Entry point the server uses to get a computer player's move.
 import type { BotSkill, GameState } from '../../shared/types.ts';
-import { getForbiddenBid } from '../utils/biddingRules.ts';
+import { barredBids } from '../utils/biddingRules.ts';
 import { buildBotView, type RoundLogEntry } from './botView.ts';
 import { makeRng } from './simulate.ts';
 import { strategyFor } from './strategies.ts';
@@ -18,8 +18,7 @@ export function chooseMove(room: GameState, seat: number, roundLog: RoundLogEntr
   const strategy = strategyFor(skill);
   const rng = makeRng((Date.now() ^ (seat * 7919)) >>> 0);
   if (room.state === 'bidding') {
-    const isLastBidder = room.players.filter((p) => typeof p.bid === 'number').length === room.players.length - 1;
-    return { kind: 'bid', bid: strategy.bid(view, isLastBidder ? getForbiddenBid(room.players) : null, rng) };
+    return { kind: 'bid', bid: strategy.bid(view, barredBids(room, seat).map((b) => b.bid), rng) };
   }
   if (room.state === 'tricks' && view.hand.length) {
     return { kind: 'play', cardId: strategy.play(view, rng).id };

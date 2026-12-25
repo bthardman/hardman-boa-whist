@@ -5,16 +5,33 @@
   import { gameState } from '../store';
   import { MAX_PLAYERS, type BotDifficulty } from '../../shared/types';
   import { botAvatarUrl } from '../avatarUtils';
-  import { askingSolo, offlineGameInProgress } from '../offline/offlineGame';
-  import { setupForLevel, type SoloSetup } from '../offline/saved';
+  import { askingSolo, savedGame } from '../offline/offlineGame';
+  import { setupForLevel, setupForRun, type SoloSetup } from '../offline/saved';
   import { me, statsKeyOf } from '../utils/me';
   import { playSolo } from '../utils/pages';
   import GuestSheet from './GuestSheet.svelte';
   import Ladder from './Ladder.svelte';
   import ProfileSheet from './ProfileSheet.svelte';
+  import RunStart from './run/RunStart.svelte';
   import Icon from './ui/Icon.svelte';
 
   const KEY = 'boa_whist_solo';
+  const KIND_KEY = 'boa_whist_solo_kind';
+  const kinds = [
+    { value: 'ladder', label: 'Ladder' },
+    { value: 'run', label: 'The Run' },
+    { value: 'custom', label: 'Custom' }
+  ] as const;
+  type Kind = (typeof kinds)[number]['value'];
+  /** Whichever kind of practice they played last. */
+  function loadKind(): Kind {
+    try {
+      const last = localStorage.getItem(KIND_KEY);
+      return kinds.find((k) => k.value === last)?.value ?? 'ladder';
+    } catch {
+      return 'ladder';
+    }
+  }
   const difficulties: { value: BotDifficulty; label: string; hint: string }[] = [
     { value: 'easy', label: 'Easy', hint: 'Plays by rules of thumb and makes the odd slip.' },
     { value: 'medium', label: 'Medium', hint: 'Looks ahead a little before each bid and card.' },
@@ -45,24 +62,22 @@
   $: hint = difficulties.find((d) => d.value === setup.difficulty)?.hint;
 
   /** With a game under way, the choices only show if they'd rather start again. */
-  let startAgain = !$offlineGameInProgress;
+  const underWay = $savedGame;
+  let startAgain = !underWay;
   let guest = false;
-  let custom = false;
+  let kind = loadKind();
   const close = () => askingSolo.set(false);
   onMount(() => close); // gone from the screen for any reason: no longer asking
 
-  function play() {
+  function start(game: SoloSetup) {
     try {
-      localStorage.setItem(KEY, JSON.stringify(setup));
+      localStorage.setItem(KIND_KEY, kind);
+      if (game === setup) localStorage.setItem(KEY, JSON.stringify(setup));
     } catch {
       /* storage blocked: it just isn't remembered */
     }
     close();
-    playSolo(setup);
-  }
-  function playLevel(level: number) {
-    close();
-    playSolo(setupForLevel(level, setup.gameSpeed));
+    playSolo(game);
   }
   function carryOn() {
     close();
@@ -85,15 +100,19 @@
         <button class="close" type="button" aria-label="Close" on:click={close}><Icon name="close" /></button>
       </header>
       {#if !startAgain}
-        <button class="btn btn-primary btn-block carry-on" type="button" on:click={carryOn}>Carry on your game</button>
+        <button class="btn btn-primary btn-block carry-on" type="button" on:click={carryOn}>{underWay?.run ? `Carry on your run: hand ${underWay.roundNumber}` : 'Carry on your game'}</button>
         <button class="btn btn-ghost btn-block carry-on" type="button" on:click={() => (startAgain = true)}>Start a new game</button>
+        {#if underWay?.run}<p class="note">Starting something new ends your run where it is.</p>{/if}
       {:else}
-      <div class="segmented two" role="group" aria-label="Which kind of practice">
-        <button type="button" class:active={!custom} aria-pressed={!custom} on:click={() => (custom = false)}>Ladder</button>
-        <button type="button" class:active={custom} aria-pressed={custom} on:click={() => (custom = true)}>Custom game</button>
+      <div class="segmented three kinds" role="group" aria-label="Which kind of practice">
+        {#each kinds as k}
+          <button type="button" class:active={kind === k.value} aria-pressed={kind === k.value} on:click={() => (kind = k.value)}>{k.label}</button>
+        {/each}
       </div>
-      {#if !custom}
-        <Ladder person={statsKeyOf($me)} on:play={(e) => playLevel(e.detail)} />
+      {#if kind === 'ladder'}
+        <Ladder person={statsKeyOf($me)} on:play={(e) => start(setupForLevel(e.detail, setup.gameSpeed))} />
+      {:else if kind === 'run'}
+        <RunStart person={statsKeyOf($me)} on:play={() => start(setupForRun(setup.gameSpeed))} />
       {:else}
       <fieldset>
         <legend>How many computers?</legend>
@@ -123,7 +142,7 @@
           {/each}
         </div>
       </fieldset>
-      <button class="btn btn-primary btn-block deal" type="button" data-no-button-sound="true" on:click={play}>Play</button>
+      <button class="btn btn-primary btn-block deal" type="button" data-no-button-sound="true" on:click={() => start(setup)}>Play</button>
       {/if}
       {/if}
     </div>
@@ -169,8 +188,7 @@
     border-radius: 14px;
     background: var(--paper-line);
   }
-  .two {
-    grid-template-columns: repeat(2, 1fr);
+  .kinds {
     margin-top: 0.6rem;
   }
   .six {
@@ -236,7 +254,7 @@
       max-height: calc(100dvh - 12px);
       padding: 0.5rem 1.2rem 0.8rem;
     }
-    .two {
+    .kinds {
       margin-top: 0;
     }
     .robots,

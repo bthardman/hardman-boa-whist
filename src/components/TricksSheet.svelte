@@ -39,7 +39,7 @@
       <img class="avatar who" src={getPlayerAvatarUrl(player)} alt="" />
       <div>
         <h3 id="tricks-title">{title}</h3>
-        <p class="sub">Won <strong class="num">{player.tricksWon}</strong> of <strong class="num">{bid}</strong> bid</p>
+        <p class="sub">Won <strong class="num">{player.tricksWon}</strong> of <strong class="num">{player.bidHidden ? '?' : bid}</strong> bid</p>
       </div>
       <button class="close" type="button" aria-label="Close" on:click={close}><Icon name="close" /></button>
     </header>

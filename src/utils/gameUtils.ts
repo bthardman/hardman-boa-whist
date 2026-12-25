@@ -100,7 +100,8 @@ export function sortHand(hand: OwnedCard[]): OwnedCard[] {
       best = full;
     }
   }
-  return best.flatMap((s) => bySuit[s]);
+  // Face-down cards (Half Blind, in The Run) go on the end.
+  return [...best.flatMap((s) => bySuit[s]), ...hand.filter((c) => !bySuit[c.card.suit])];
 }
 
 /**

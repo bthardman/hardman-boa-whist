@@ -4,6 +4,7 @@
 import type { Server, Socket } from 'socket.io';
 import { FAMILY_ROOM_ID } from '../../shared/players.ts';
 import type { GameRecord } from '../../shared/stats.ts';
+import { computersFor, newRun, type RunRecord } from '../../shared/run.ts';
 import { createContext, type SocketData, type Timings } from '../../server/context.ts';
 import { pauseGames, resumeGame } from '../../server/flow.ts';
 import { registerSocketHandlers } from '../../server/handlers.ts';
@@ -22,7 +23,7 @@ export type OfflineEngineOptions = {
   /** Called after every change with everything needed to carry on later (as JSON). */
   save: (saved: string) => void;
   /** A game has just been won. */
-  finished: (game: GameRecord) => void;
+  finished: (game: GameRecord | RunRecord) => void;
   timings?: Partial<Timings>;
 };
 
@@ -62,6 +63,7 @@ export function createOfflineEngine({ saved, setup = DEFAULT_SETUP, send, save, 
 
   const ctx = createContext(io as unknown as Server, () => ME, timings);
   ctx.reportGame = finished;
+  ctx.reportRun = finished;
   ctx.computers = true;
 
   let lastSaved = '';
@@ -96,7 +98,8 @@ export function createOfflineEngine({ saved, setup = DEFAULT_SETUP, send, save, 
     table.winningScore = setup.winningScore;
     table.gameSpeed = setup.gameSpeed;
     if (setup.level) table.ladder = { level: setup.level };
-    const skills = setup.level ? LEVELS[setup.level - 1].computers : [];
+    if (setup.run) table.run = newRun();
+    const skills = setup.run ? computersFor(1) : setup.level ? LEVELS[setup.level - 1].computers : [];
     for (let i = 0; i < setup.computers; i++) addBot(table, skills[i]);
   }
   ctx.rooms.allRooms().forEach((room) => resumeGame(ctx, room));

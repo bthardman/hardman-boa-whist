@@ -10,7 +10,7 @@ export type BotView = {
   seat: number;
   numPlayers: number;
   hand: Card[];
-  /** Bids so far, by seat (undefined = not bid yet). */
+  /** Bids so far, by seat (undefined = not bid yet, or it's being kept secret). */
   bids: (number | undefined)[];
   tricksWon: number[];
   /** Cards still held by each seat. */
@@ -18,6 +18,10 @@ export type BotView = {
   trick: PlayedCard[];
   /** Seat that bids / leads first this round. */
   firstPlayer: number;
+  /** Seat that bids last, if it isn't the one before the first. */
+  lastBidder?: number;
+  /** Nobody can bid 0 this round. */
+  noZeros?: boolean;
   /** Every card already played this round (including the current trick). */
   played: Card[];
   /** Suits each seat has shown it has run out of. */
@@ -35,15 +39,21 @@ export function buildBotView(room: GameState, seat: number, roundLog: RoundLogEn
     seat,
     numPlayers: n,
     hand: room.players[seat].hand.map((c) => c.card),
-    bids: room.players.map((p) => p.bid),
+    // Secret bids are as secret from the other computer players as they are from you.
+    bids: room.players.map((p, i) => (room.run?.boss === 'secret' && p.isBot && i !== seat ? undefined : p.bid)),
     tricksWon: room.players.map((p) => p.tricksWon),
     handSizes: room.players.map((p) => p.hand.length),
     trick: room.currentTrick.map((c) => ({ seat: seatOf.get(c.playerId) ?? 0, card: c.card })),
     firstPlayer: room.firstPlayer,
+    ...(room.run?.waiting && { lastBidder: room.players.findIndex((p) => !p.isBot) }),
+    ...(room.run?.boss === 'nozeros' && { noZeros: true }),
     played: roundLog.map((e) => e.card),
     voids
   };
 }
+
+/** What everyone's trying to win: their bid, or a fair share for anyone whose bid isn't known. */
+export const targetsOf = (view: BotView): number[] => view.bids.map((b) => b ?? Math.round(7 / view.numPlayers));
 
 /**
  * Guesses the hidden hands: deals every card the bot hasn't seen to the other seats,

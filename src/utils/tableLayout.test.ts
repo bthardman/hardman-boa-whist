@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIGURE, layoutTable, type TableSpace } from './tableLayout';
+import { edgeDrop, layoutTable, type TableSpace } from './tableLayout';
 
 const zones = [
   ['small phone', 375, 400],
@@ -39,12 +39,22 @@ describe('the game table', () => {
             expect(overlap(face, block), `person ${i} is behind the middle`).toBe(false);
             faces.slice(i + 1).forEach((other, j) => expect(overlap(face, other), `${i} and ${i + 1 + j} overlap`).toBe(false));
           });
-          for (const s of spots.filter((spot) => spot.side)) if (s.y + space.label + person * FIGURE > height + 1) expect(s.y + space.label + person).toBeLessThanOrEqual(block.top + 0.5);
+          // Everyone's right up against the table, which covers their legs but not their face.
+          for (const { x, y, room } of spots) {
+            const edgeAt = (at: number) => (at < table.left || at > table.left + table.width ? Infinity : table.top + edgeDrop(table, at - table.left));
+            const chin = y + space.label + person * 0.96;
+            expect(edgeAt(x)).toBeGreaterThanOrEqual(chin);
+            expect(edgeAt(x) - chin).toBeLessThan(person * 0.75);
+            expect(Math.min(edgeAt(x - room / 2), edgeAt(x + room / 2))).toBeGreaterThanOrEqual(y + space.label - 0.5);
+          }
         });
 
-  it('goes clockwise: up the left, along the back and down the right', () => {
+  it('goes clockwise: up the left, along the back and down the right, gathered round', () => {
     const { spots } = layoutTable({ width: 1280, height: 460, people: 5, label: 50, labelWidth: 62, centre: { width: 400, height: 150 } });
-    expect(spots.map((s) => s.side)).toEqual([true, false, false, false, true]);
+    const ys = spots.map((s) => Math.round(s.y));
+    expect(ys[0]).toBeGreaterThan(ys[1]);
+    expect(ys[4]).toBeGreaterThan(ys[3]);
+    expect(ys[2]).toBeLessThanOrEqual(ys[1]);
     expect(spots.map((s) => s.x)).toEqual([...spots.map((s) => s.x)].sort((a, b) => a - b));
   });
 });

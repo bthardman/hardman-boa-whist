@@ -2,7 +2,7 @@
   import { gameState, localPlayer, localPlayerIndex, roomId, serverClockOffset, introDone } from '../store';
   import { onMount, onDestroy } from 'svelte';
   import { fly, fade, scale } from 'svelte/transition';
-  import type { EmoteId, Player } from '../../shared/types';
+  import type { EmoteId, OwnedCard, Player } from '../../shared/types';
   import { EMOTES } from '../../shared/types';
   import Card from './Card.svelte';
   import GameTable from './GameTable.svelte';
@@ -12,6 +12,12 @@
   import SettingsSheet from './SettingsSheet.svelte';
   import TricksSheet from './TricksSheet.svelte';
   import Icon from './ui/Icon.svelte';
+  import BossIntro from './run/BossIntro.svelte';
+  import Charms from './run/Charms.svelte';
+  import HandOver from './run/HandOver.svelte';
+  import RunSheet from './run/RunSheet.svelte';
+  import RunStrip from './run/RunStrip.svelte';
+  import { CHARMS, type BarredBid, type CharmId } from '../../shared/run';
   import { socket } from '../socket';
   import { displayName } from '../../shared/players';
   import { getPlayerAvatarUrl } from '../avatarUtils';
@@ -94,6 +100,51 @@
     takeOverTarget = null;
   }
 
+  // ---- The Run: lives, charms and boss hands (see shared/run.ts) ----
+  $: run = state?.run;
+  /** A run is made of hands; other games are made of rounds. */
+  $: roundWord = run ? 'Hand' : 'Round';
+  const total = (forbidden: number | null): BarredBid[] => (forbidden === null ? [] : [{ bid: forbidden, why: 'total' }]);
+  $: barred = run ? (state?.barred ?? []) : total(getForbiddenBid(state));
+  /** Bids are being kept secret, so there's no total to show. */
+  $: secretBids = players.some((p) => p.bidHidden);
+  const hasBid = (p: Player) => typeof p.bid === 'number' || !!p.bidHidden;
+
+  /** Charms you can use at this moment. */
+  $: usable = (() => {
+    const now = new Set<CharmId>();
+    if (!run || !$localPlayer) return now;
+    const beforeBid = isBiddingPhase && !hasBid($localPlayer);
+    for (const { id, used } of run.charms) {
+      if (used) continue;
+      if (id === 'wind' || id === 'peek' ? beforeBid : id === 'last' ? beforeBid && !run.waiting && opponents.some((p) => !hasBid(p)) : id === 'thoughts' && phase === 'tricks' && state?.completedTricks?.length === 1) now.add(id);
+    }
+    return now;
+  })();
+  /** Tapped a charm that needs a choice: which card to swap, or which way to change your bid. */
+  let choosing: CharmId | null = null;
+  $: if (choosing && !usable.has(choosing)) choosing = null;
+  function useCharm(id: CharmId, choice: { cardId?: string; bid?: number } = {}) {
+    socket.emit('use_charm', { roomId: $roomId, charm: id, ...choice });
+    choosing = null;
+  }
+  function tapCharm(id: CharmId) {
+    if (id === 'wind' || id === 'thoughts') choosing = choosing === id ? null : id;
+    else useCharm(id);
+  }
+  $: newBids = typeof $localPlayer?.bid === 'number' ? [$localPlayer.bid - 1, $localPlayer.bid + 1].filter((b) => b >= 0 && b <= TRICKS_PER_ROUND) : [];
+
+  /** Cards seen with Peek that are still in someone's hand. */
+  $: seen = (() => {
+    const gone = new Set([...(state?.completedTricks ?? []).flatMap((t) => t.cards), ...trick].map((c) => c.card.id));
+    return Object.fromEntries((run?.peeked ?? []).filter((c) => !gone.has(c.card.id)).map((c) => [c.playerId, c])) as Record<string, OwnedCard>;
+  })();
+
+  let runOpen = false;
+  /** The boss hand that's been announced. */
+  let announced = 0;
+  $: announcing = !!run?.boss && isBiddingPhase && state!.roundNumber !== announced && !players.some(hasBid);
+
   // A card on its way to the server blocks further taps until the turn moves on or it's rejected.
   $: if (!isLocalTurnToPlay) playInFlight.set(false);
 
@@ -143,6 +194,7 @@
 
   $: statusText = (() => {
     if (!state) return '';
+    if (choosing === 'wind') return 'Tap the card to swap';
     if (isBiddingLocal) return 'Your turn to bid';
     if (isLocalTurnToPlay) return mustFollow ? `Your turn: follow ${ledSuit}` : trick.length ? 'Your turn to play' : 'Your turn to lead';
     if (isTrickResolving) {
@@ -151,7 +203,7 @@
     }
     if (phase === 'bidding') return `${nameOf(currentPlayer)} is choosing a bid`;
     if (phase === 'tricks') return trick.length ? `${nameOf(currentPlayer)} to play` : `${nameOf(currentPlayer)} to lead`;
-    if (phase === 'round_end') return `Round ${state.roundNumber} finished`;
+    if (phase === 'round_end') return `${roundWord} ${state.roundNumber} finished`;
     return '';
   })();
 
@@ -201,17 +253,17 @@
 
   // ---- Everyone says their bid ----
   let bidSaid: Record<string, { text: string }> = {};
-  let prevBids: Record<string, number | undefined> = {};
+  let prevBids: Record<string, boolean> = {};
   let bidTimer: ReturnType<typeof setTimeout> | null = null;
   $: if (state) {
     if (phase === 'bidding') {
-      const newlyBid = players.find((p) => typeof p.bid === 'number' && typeof prevBids[p.playerId] !== 'number');
+      const newlyBid = players.find((p) => hasBid(p) && !prevBids[p.playerId]);
       if (newlyBid && newlyBid.playerId !== $localPlayer?.playerId) {
-        bidSaid = { [newlyBid.playerId]: { text: `Bid ${newlyBid.bid}` } };
+        bidSaid = { [newlyBid.playerId]: { text: `Bid ${newlyBid.bid ?? '?'}` } };
         if (bidTimer) clearTimeout(bidTimer);
         bidTimer = later(() => (bidSaid = {}), 2800);
       }
-      prevBids = Object.fromEntries(players.map((p) => [p.playerId, p.bid]));
+      prevBids = Object.fromEntries(players.map((p) => [p.playerId, hasBid(p)]));
     } else {
       prevBids = {};
     }
@@ -227,7 +279,7 @@
       triggerTurnFlash();
     }
     if (prevPhase === 'tricks' && phase === 'round_end' && $localPlayer) {
-      if (typeof $localPlayer.bid === 'number' && $localPlayer.bid === $localPlayer.tricksWon) soundEffects.playHandWin();
+      if (run ? run.result?.made : typeof $localPlayer.bid === 'number' && $localPlayer.bid === $localPlayer.tricksWon) soundEffects.playHandWin();
       else soundEffects.playHandLose();
     }
     prevPhase = phase;
@@ -335,6 +387,10 @@
     socket.emit('play_for_absent', { roomId: $roomId });
   }
 
+  function pickCharm(charm: CharmId | null, drop?: CharmId) {
+    socket.emit('pick_charm', { roomId: $roomId, charm, drop });
+  }
+
   function dealNextRound() {
     socket.emit('next_round', { roomId: $roomId });
   }
@@ -382,11 +438,11 @@
 
     <header class="topbar">
       <div class="round">
-        <span class="round-label num">Round {state.roundNumber}</span>
+        <span class="round-label num">{roundWord} {state.roundNumber}</span>
         <span class="round-meta">
-          <span class="round-target">{#if state.ladder}Level {state.ladder.level} · {/if}First to {state.winningScore ?? 5}</span>
+          {#if !run}<span class="round-target">{#if state.ladder}Level {state.ladder.level} · {/if}First to {state.winningScore ?? 5}</span>{/if}
           <span class="trumps" title="Hearts are always trumps"><span role="img" aria-label="Hearts">❤️</span> is trumps</span>
-          {#if phase === 'tricks'}
+          {#if phase === 'tricks' && !secretBids}
             <span class="round-bids" title="Total bid against the 7 tricks">{bidBalanceLabel(players)}</span>
           {/if}
         </span>
@@ -398,13 +454,16 @@
         {/key}
       </div>
       <div class="actions">
-        <button class="icon-btn" type="button" aria-label="Scores" on:click={() => (scoreboardOpen = true)}>
+        <button class="icon-btn" type="button" aria-label={run ? 'Your run' : 'Scores'} on:click={() => (run ? (runOpen = true) : (scoreboardOpen = true))}>
           <Icon name="scores" />
         </button>
         <button class="icon-btn" type="button" aria-label="Settings" on:click={() => (settingsOpen = true)}>
           <Icon name="settings" />
         </button>
       </div>
+      {#if run && $localPlayer}
+        <div class="run-strip"><RunStrip {run} hand={state.roundNumber} player={$localPlayer} on:open={() => (runOpen = true)} /></div>
+      {/if}
     </header>
 
     <section class="table-zone" aria-label="The table">
@@ -415,10 +474,11 @@
         bidding={isBiddingLocal}
         activeId={(isBiddingPhase || phase === 'tricks') && !isTrickResolving ? (currentPlayer?.playerId ?? null) : null}
         justWonId={trickWinnerId}
-        done={(p) => (isBiddingPhase ? typeof p.bid === 'number' : playedIds.has(p.playerId))}
+        done={(p) => (isBiddingPhase ? hasBid(p) : playedIds.has(p.playerId))}
+        {seen}
         cheering={(p) => made(p) && !!phase}
         sayings={isBiddingLocal ? emotes : { ...bidSaid, ...emotes }}
-        cardMax={isTablet || isShortLandscape ? 112 : 96}
+        cardMax={isTablet || isShortLandscape ? 134 : 116}
         {textScale}
         pace={gameSpeed === 'slow' ? 1.35 : gameSpeed === 'fast' ? 0.7 : 1}
         bind:reaching
@@ -426,7 +486,7 @@
       >
         <svelte:fragment slot="panel">
           {#if isBiddingLocal && $localPlayer}
-            <BidModal players={players} localPlayerId={$localPlayer.playerId} forbiddenBid={getForbiddenBid(state)} on:bid={(e) => submitBid(e.detail.bid)} />
+            <BidModal players={players} localPlayerId={$localPlayer.playerId} {barred} tight={!!run} on:bid={(e) => submitBid(e.detail.bid)} />
           {/if}
         </svelte:fragment>
         <svelte:fragment slot="caption">
@@ -442,12 +502,17 @@
         <svelte:fragment slot="note">
           {#if isBiddingPhase}
             <div class="table-note">
-              <span class="big num">{totalBids(players)}<span class="of">/{TRICKS_PER_ROUND}</span></span>
-              <span>tricks bid so far</span>
+              {#if secretBids}
+                <span class="big num">?<span class="of">/{TRICKS_PER_ROUND}</span></span>
+                <span>The bids are secret</span>
+              {:else}
+                <span class="big num">{totalBids(players)}<span class="of">/{TRICKS_PER_ROUND}</span></span>
+                <span>tricks bid so far</span>
+              {/if}
             </div>
           {:else if phase === 'tricks'}
             <div class="table-note quiet">
-              <span class="balance">{bidBalanceLabel(players)}</span>
+              <span class="balance">{secretBids ? 'Secret bids' : bidBalanceLabel(players)}</span>
               <span>{TRICKS_PER_ROUND - Math.max(0, ...players.map((p) => p.hand.length))} of {TRICKS_PER_ROUND} tricks played</span>
             </div>
           {/if}
@@ -468,7 +533,7 @@
     </section>
 
     {#if $localPlayer}
-      <section class="my-area" class:turn={isLocalTurnToPlay} class:bidding={isBiddingLocal} aria-label="Your hand" bind:this={myArea}>
+      <section class="my-area" class:with-charms={!!run?.charms.length} class:idle-charms={!usable.size} class:turn={isLocalTurnToPlay} class:bidding={isBiddingLocal} aria-label="Your hand" bind:this={myArea}>
         <div class="me-seat">
           <Seat
             bind:this={seat}
@@ -481,6 +546,7 @@
             armOut={reaching.includes($localPlayer.playerId) ? 'right' : null}
             cheering={made($localPlayer) && !!phase}
             emote={emotes[$localPlayer.playerId] ?? null}
+            compact={!!run?.charms.length && (viewportW <= 520 || viewportH <= 520)}
             on:portrait={() => (emotePickerOpen = !emotePickerOpen)}
             on:tally={() => (tricksFor = $localPlayer?.playerId ?? null)}
           />
@@ -495,15 +561,29 @@
             </div>
           {/if}
         </div>
+        {#if run?.charms.length}
+          <div class="my-charms"><Charms charms={run.charms} canUse={(id) => usable.has(id)} {choosing} on:use={(e) => tapCharm(e.detail)} /></div>
+          {#if choosing === 'thoughts'}
+            <div class="emote-picker new-bid" role="group" aria-label="{CHARMS.thoughts.name}: change your bid" transition:scale={{ start: 0.9, duration: 140 }}>
+              <span>You bid {$localPlayer.bid}. Change it to</span>
+              {#each newBids as bid}
+                <button type="button" disabled={barred.some((b) => b.bid === bid)} on:click={() => useCharm('thoughts', { bid })}><span class="num">{bid}</span></button>
+              {/each}
+            </div>
+          {/if}
+        {/if}
         <div class="hand" bind:clientWidth={handWidth} style="--card-w: {cardW}px; height: {Math.round(cardW * 1.455 + 26)}px">
           {#each hand as owned, i (owned.card.id)}
             {@const offset = i - (hand.length - 1) / 2}
             <div
               class="fan"
               style="--x: {offset * spread}px; --r: {offset * 2.2}deg; --lift: {Math.abs(offset) * 1.5}px; z-index: {i + 1}"
-              out:fly={{ y: -120, duration: 260 }}
+              out:fly={{ y: -120, duration: owned.card.suit === 'hidden' ? 0 : 260 }}
             >
               <Card ownedCard={owned} interactive />
+              {#if choosing === 'wind' && owned.card.suit !== 'hidden'}
+                <button type="button" class="swap" aria-label="Swap the {owned.card.value} of {owned.card.suit}" on:click={() => useCharm('wind', { cardId: owned.card.id })}></button>
+              {/if}
             </div>
           {/each}
         </div>
@@ -525,7 +605,9 @@
       </section>
     {/if}
 
-    {#if showSummary}
+    {#if showSummary && run && $localPlayer}
+      <HandOver {run} player={$localPlayer} {secondsLeft} on:deal={dealNextRound} on:pick={(e) => pickCharm(e.detail.charm, e.detail.drop)} />
+    {:else if showSummary}
       <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="round-title">
         <div class="sheet summary">
           <h2 id="round-title">Round {state.roundNumber} scores</h2>
@@ -579,6 +661,14 @@
         isYou={tricksPlayer.playerId === $localPlayer?.playerId}
         on:close={() => (tricksFor = null)}
       />
+    {/if}
+
+    {#if announcing && run?.boss}
+      <BossIntro boss={run.boss} ms={scaleMs(2600)} on:close={() => (announced = state?.roundNumber ?? 0)} />
+    {/if}
+
+    {#if runOpen && run && $localPlayer}
+      <RunSheet {run} hand={state.roundNumber} player={$localPlayer} on:close={() => (runOpen = false)} />
     {/if}
 
     {#if scoreboardOpen}
@@ -681,7 +771,7 @@
     max-width: 100%;
     text-align: center;
     padding: 0.4rem 1.1rem;
-    border-radius: 999px;
+    border-radius: 1.4rem;
     background: rgba(4, 16, 27, 0.5);
     font-family: var(--font-display);
     font-weight: 700;
@@ -822,6 +912,57 @@
   .hand {
     position: relative;
     width: min(100%, 760px);
+  }
+
+  /* ---------- The Run ---------- */
+  .run-strip {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    margin-top: -0.4rem;
+  }
+  /* You on the left, your charms on the right. */
+  .my-area.with-charms {
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+    align-items: center;
+  }
+  .with-charms .me-seat {
+    grid-column: 2;
+    margin-right: 12px;
+  }
+  .my-charms {
+    grid-column: 3;
+    min-width: 0;
+  }
+  .with-charms .hand {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+  .new-bid {
+    grid-template-columns: auto auto auto;
+    align-items: center;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .new-bid > span {
+    padding-left: 0.4rem;
+  }
+  .new-bid button {
+    justify-content: center;
+    font-size: 1.5rem;
+  }
+  .new-bid button:disabled {
+    opacity: 0.4;
+    text-decoration: line-through;
+  }
+  .swap {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    border-radius: calc(var(--card-w) * 0.06);
+    background: rgba(255, 211, 107, 0.18);
+    box-shadow: inset 0 0 0 3px #ffd36b;
+    cursor: pointer;
   }
   .fan {
     position: absolute;
@@ -1075,6 +1216,30 @@
       right: auto;
       margin: 0;
     }
+    /* The strip sits under the hand number, out of the way. */
+    .run-strip {
+      grid-column: 1;
+      justify-content: flex-start;
+      margin-top: 0;
+    }
+    .my-area.with-charms {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 640px) minmax(0, 1fr);
+    }
+    .with-charms .me-seat {
+      grid-column: 1;
+      margin-right: 0;
+    }
+    .with-charms .hand {
+      grid-column: 2;
+    }
+    .my-charms {
+      grid-column: 3;
+      grid-row: 1;
+      justify-self: start;
+    }
+    .my-charms :global(.charms) {
+      flex-direction: column;
+    }
     .me-seat :global(.seat) {
       flex-direction: column;
       gap: 0.2rem;
@@ -1110,7 +1275,8 @@
   }
   /* Small phones: the bid panel needs the space more than your own picture does. */
   @media (max-width: 520px) and (max-height: 800px) {
-    .my-area.bidding .me-seat {
+    .my-area.bidding .me-seat,
+    .my-area.bidding.idle-charms .my-charms {
       display: none;
     }
   }
@@ -1132,6 +1298,29 @@
     }
     .round-target {
       display: none;
+    }
+    .run-strip {
+      grid-row: 2;
+      justify-content: flex-start;
+      margin: 0;
+    }
+    .topbar {
+      row-gap: 0;
+      padding-top: 4px;
+    }
+    .round,
+    .status,
+    .actions {
+      grid-row: 1;
+    }
+    .round {
+      grid-column: 1;
+    }
+    .status {
+      grid-column: 2;
+    }
+    .actions {
+      grid-column: 3;
     }
     .watch-panel {
       align-content: center;

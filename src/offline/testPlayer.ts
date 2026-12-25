@@ -4,6 +4,7 @@ import type { GameState, OwnedCard } from '../../shared/types';
 export function legalFor(s: GameState): { bid: number } | { card: OwnedCard } | null {
   const me = s.players[s.currentPlayer];
   if (s.state === 'bidding') {
+    if (s.run) return { bid: [2, 1, 3, 4].find((b) => !s.barred?.some((x) => x.bid === b))! };
     const total = s.players.reduce((sum, p) => sum + (p.bid ?? 0), 0);
     const last = s.players.filter((p) => p.bid === undefined).length === 1;
     return { bid: last && total + 2 === 7 ? 1 : 2 };

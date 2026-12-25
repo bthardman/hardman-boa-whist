@@ -2,8 +2,8 @@
   import { createEventDispatcher } from 'svelte';
   import { TRICKS_PER_ROUND } from '../utils/gameUtils';
 
-  /** The one number the last bidder can't choose. */
-  export let forbidden: number | null = null;
+  /** Numbers that can't be chosen. */
+  export let forbidden: number[] = [];
   /** Small avatars above each number showing who else bid it. */
   export let bidMarkers: Record<number, { avatarUrl: string; label: string }[]> = {};
   export let disabled = false;
@@ -14,7 +14,7 @@
 
 <div class="keypad" role="group" aria-label="Choose your bid">
   {#each options as num}
-    {@const blocked = forbidden === num}
+    {@const blocked = forbidden.includes(num)}
     <button
       type="button"
       class="key"

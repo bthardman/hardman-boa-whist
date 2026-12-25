@@ -15,6 +15,8 @@
   export let justWon = false;
   export let trouble = false;
   export let showTricks = true;
+  /** Short of space: "1/2" instead of "Won 1 of 2". */
+  export let compact = false;
   /** Already played this trick (or already bid). */
   export let done = false;
   export let armOut: 'left' | 'right' | null = null;
@@ -38,7 +40,7 @@
   </div>
   <div class="meta">
     <div class="name">You</div>
-    <Tally {player} {showTricks} {trouble} on:open={() => dispatch('tally')} />
+    <Tally {player} {showTricks} {trouble} {compact} on:open={() => dispatch('tally')} />
   </div>
 </div>
 

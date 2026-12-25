@@ -118,7 +118,8 @@ export function scheduleBotTurn(ctx: Ctx, room: GameState): void {
   const key = turnKey(room);
   if (ctx.botTurns.get(room.roomId) === key) return; // already scheduled for this turn
   ctx.botTurns.set(room.roomId, key);
-  const thinkMs = ctx.timings.botThinkMs * (0.8 + Math.random() * 0.5);
+  const announcing = !!room.run?.boss && room.state === 'bidding' && room.players.every((p) => typeof p.bid !== 'number');
+  const thinkMs = ctx.timings.botThinkMs * (0.8 + Math.random() * 0.5) + (announcing ? ctx.timings.bossIntroMs : 0);
   afterDelay(ctx, room, thinkMs, (latest) => {
     if (turnKey(latest) !== key || !isAwaitingBot(latest)) return;
     ctx.botTurns.delete(latest.roomId);

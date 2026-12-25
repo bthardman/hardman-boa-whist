@@ -3,6 +3,7 @@
 import type { BotDifficulty, GameSpeed } from './types.ts';
 import { isFamilyFace, profileIdOf } from './players.ts';
 import { ALL_STARS, isLevel, type LadderStars } from './ladder.ts';
+import { BOSS_EVERY, type RunRecord, type RunTotals } from './run.ts';
 
 /**
  * 'family': two or more people online (computer players allowed). 'practice': one person against the
@@ -78,7 +79,7 @@ export type PersonStats = {
 };
 
 /** `name` is the one they played under most recently. */
-export type PersonSummary = { key: string; name: string; /** Their stars on each level of the practice ladder. */ ladder?: LadderStars } & Record<GameKind, PersonStats | null>;
+export type PersonSummary = { key: string; name: string; /** Their stars on each level of the practice ladder. */ ladder?: LadderStars; runs?: RunTotals } & Record<GameKind, PersonStats | null>;
 
 export type RecentGame = {
   id: string;
@@ -241,4 +242,15 @@ export function parseDeviceGame(body: unknown, now: number): GameRecord | null {
   const known = game.players.every((p) => (p.kind === 'family' ? isFamilyFace(p.key) || !!profileIdOf(p.key) : p.key.startsWith(`${p.kind}:`)));
   const keys = new Set(game.players.map((p) => p.key));
   return known && keys.size === game.players.length && keys.has(game.winnerKey) ? game : null;
+}
+
+/** Checks a finished run (see shared/run.ts) sent straight from someone's phone. */
+export function parseRunRecord(body: unknown, now: number): RunRecord | null {
+  const r = body as Record<string, unknown> | null;
+  const p = r?.player as Record<string, unknown> | null | undefined;
+  if (r?.kind !== 'run' || !p || !isText(r.id, 60) || !isText(p.key, 60) || !isText(p.name, 40)) return null;
+  if (!isInt(r.endedAt, now - DEVICE_GAME_MAX_AGE_MS, now + 10 * 60_000)) return null;
+  if (!isInt(r.hands, 1, 1000) || !isInt(r.bosses, 0, Math.floor(r.hands / BOSS_EVERY))) return null;
+  if (p.kind === 'family' ? !isFamilyFace(p.key) && !profileIdOf(p.key) : p.kind !== 'guest' || !p.key.startsWith('guest:')) return null;
+  return { kind: 'run', id: r.id, endedAt: r.endedAt, player: { key: p.key, kind: p.kind as 'family' | 'guest', name: p.name }, hands: r.hands, bosses: r.bosses };
 }

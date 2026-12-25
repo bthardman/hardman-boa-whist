@@ -2,7 +2,7 @@
 // play each option out to the end of the round, and pick the option that most often
 // lands exactly on the bid (the only thing that scores).
 import type { Card } from '../../shared/types.ts';
-import { type BotView, sampleHands, simStateFrom } from './botView.ts';
+import { type BotView, sampleHands, simStateFrom, targetsOf } from './botView.ts';
 import { heuristicPolicy } from './heuristic.ts';
 import { applyCard, legalCards, playOut, type Policy, type Rng } from './simulate.ts';
 
@@ -44,11 +44,18 @@ function runSamples(opts: SearchOptions, onSample: () => void): void {
 
 const cloneHands = (hands: Card[][]) => hands.map((h) => h.slice());
 
-/** Nudges a bid off the forbidden number (towards the hand's value where possible). */
-export function allowedBid(bid: number, forbidden: number | null, maxBid = TRICKS_PER_ROUND): number {
+/** The bids someone can't make: usually none, or the one that would make the total 7. */
+export type Forbidden = number | null | readonly number[];
+export const isForbidden = (bid: number, forbidden: Forbidden): boolean => (typeof forbidden === 'object' && forbidden ? forbidden.includes(bid) : bid === forbidden);
+
+/** Nudges a bid to the nearest one that's allowed (one lower rather than one higher). */
+export function allowedBid(bid: number, forbidden: Forbidden, maxBid = TRICKS_PER_ROUND): number {
   const b = Math.max(0, Math.min(maxBid, Math.round(bid)));
-  if (b !== forbidden) return b;
-  return b === 0 ? 1 : b - 1;
+  for (let away = 0; away <= maxBid; away++) {
+    if (b - away >= 0 && !isForbidden(b - away, forbidden)) return b - away;
+    if (b + away <= TRICKS_PER_ROUND && !isForbidden(b + away, forbidden)) return b + away;
+  }
+  return b;
 }
 
 /**
@@ -75,7 +82,7 @@ export function decidePlay(view: BotView, opts: SearchOptions): Card {
   if (legal.length === 1) return legal[0];
 
   const policy = opts.policy ?? heuristicPolicy;
-  const targets = view.bids.map((b) => b ?? 0);
+  const targets = targetsOf(view);
   const need = targets[view.seat] - view.tricksWon[view.seat];
   const spoiling = !!opts.spoil && (need < 0 || need > view.hand.length);
   const others = targets.map((_, s) => s).filter((s) => s !== view.seat);
@@ -105,12 +112,12 @@ export function decidePlay(view: BotView, opts: SearchOptions): Card {
   return top.find((c) => c.id === preferred.id) ?? top[0];
 }
 
-/** Chooses a bid. `forbidden` is the one number the last bidder may not pick (or null). */
-export function decideBid(view: BotView, forbidden: number | null, opts: SearchOptions): number {
+/** Chooses a bid, from the ones that aren't `forbidden`. */
+export function decideBid(view: BotView, forbidden: Forbidden, opts: SearchOptions): number {
   const policy = opts.policy ?? heuristicPolicy;
   const n = view.numPlayers;
-  const lastBidder = (view.firstPlayer + n - 1) % n;
-  const candidates = Array.from({ length: view.hand.length + 1 }, (_, b) => b).filter((b) => b !== forbidden);
+  const lastBidder = view.lastBidder ?? (view.firstPlayer + n - 1) % n;
+  const candidates = Array.from({ length: view.hand.length + 1 }, (_, b) => b).filter((b) => !isForbidden(b, forbidden));
   const hits = candidates.map(() => 0);
   let ownWorth = 0;
   let samples = 0;
@@ -121,7 +128,7 @@ export function decideBid(view: BotView, forbidden: number | null, opts: SearchO
     ownWorth += natural[view.seat];
     samples++;
     // Bids already made are taken at face value; players yet to bid will bid what their hand is worth.
-    const targets = view.bids.map((b, s) => b ?? natural[s]);
+    const targets = view.bids.map((b, s) => b ?? Math.max(view.noZeros ? 1 : 0, natural[s]));
     candidates.forEach((bid, i) => {
       const t = targets.slice();
       t[view.seat] = bid;

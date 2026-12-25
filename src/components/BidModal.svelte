@@ -2,6 +2,7 @@
   // The "your bid" panel shown in the middle of the table when it's your turn to bid. Everyone's
   // characters stay in view above it, with the bids they've made.
   import type { Player } from '../../shared/types';
+  import type { BarredBid } from '../../shared/run';
   import BidSelector from './BidSelector.svelte';
   import { displayName } from '../../shared/players';
   import { getPlayerAvatarUrl } from '../avatarUtils';
@@ -12,7 +13,11 @@
 
   export let players: Player[];
   export let localPlayerId: string;
-  export let forbiddenBid: number | null;
+  /** Bids you can't make, and why. */
+  export let barred: BarredBid[] = [];
+
+  /** There's more on the screen than usual (The Run), so leave out what isn't needed on short screens. */
+  export let tight = false;
 
   const dispatch = createEventDispatcher<{ bid: { bid: number } }>();
   let submitted = false;
@@ -26,7 +31,8 @@
 
   $: others = players.filter((p) => p.playerId !== localPlayerId);
   $: total = totalBids(players);
-  $: waiting = others.filter((p) => typeof p.bid !== 'number').length;
+  $: waiting = others.filter((p) => typeof p.bid !== 'number' && !p.bidHidden).length;
+  $: secret = others.some((p) => p.bidHidden);
   $: bidMarkers = (() => {
     const markers: Record<number, { avatarUrl: string; label: string }[]> = {};
     for (const p of others) {
@@ -43,23 +49,36 @@
   }
 </script>
 
-<section class="sheet bid-panel" aria-labelledby="bid-title">
+<section class="sheet bid-panel" class:tight aria-labelledby="bid-title">
   <h2 id="bid-title">How many tricks will you win?</h2>
   <p class="context">
     {#if total === 0 && waiting === others.length}
       You're first to bid. There are {TRICKS_PER_ROUND} tricks this round.
+    {:else if secret}
+      The bids are secret{waiting ? `, with ${waiting} still to bid` : ''}.
     {:else}
       Bids so far add up to <strong class="num">{total}</strong> of {TRICKS_PER_ROUND} tricks{waiting ? `, with ${waiting} still to bid` : ''}.
     {/if}
   </p>
 
-  <BidSelector forbidden={forbiddenBid} {bidMarkers} disabled={submitted} on:bid={onBid} />
+  <BidSelector forbidden={barred.map((b) => b.bid)} {bidMarkers} disabled={submitted} on:bid={onBid} />
 
-  {#if forbiddenBid !== null}
+  {#if barred.length > 1}
     <p class="rule">
-      You're last, so you can't bid <strong class="num">{forbiddenBid}</strong>: the bids can't add up to {TRICKS_PER_ROUND}.
+      You can't bid {#each barred as { bid, why }, i (why)}{i ? ' or ' : ''}<strong class="num">{bid}</strong> ({why === 'total' ? `it would make ${TRICKS_PER_ROUND}` : why === 'zero' ? 'No Zeros' : 'same as last hand'}){/each}.
     </p>
   {/if}
+  {#each barred.length === 1 ? barred : [] as { bid, why } (why)}
+    <p class="rule">
+      {#if why === 'total'}
+        You're last, so you can't bid <strong class="num">{bid}</strong>: the bids can't add up to {TRICKS_PER_ROUND}.
+      {:else if why === 'zero'}
+        No Zeros: nobody can bid <strong class="num">0</strong> this hand.
+      {:else}
+        No Repeats: you bid <strong class="num">{bid}</strong> last hand.
+      {/if}
+    </p>
+  {/each}
 </section>
 
 <style>
@@ -128,6 +147,24 @@
     .rule {
       margin-top: 0.6rem;
       padding: 0.4rem 0.7rem;
+    }
+  }
+  /* The markers above the numbers already show who's bid what. */
+  @media (max-height: 700px) {
+    .tight {
+      padding: 0.5rem 0.7rem 0.6rem;
+    }
+    .tight h2 {
+      font-size: min(1.45rem, 22px);
+    }
+    .tight .context {
+      display: none;
+    }
+    .tight .rule {
+      margin-top: 0.4rem;
+      padding: 0.25rem 0.5rem;
+      font-size: min(0.85rem, 15px);
+      line-height: 1.2;
     }
   }
   /* Sideways phones. */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The game table: everyone else's character stands round it, and the cards really get played. Arms
+  // The game table: everyone else's character stands behind it, and the cards really get played. Arms
   // reach out to put each card in the row, and whoever wins the trick grabs the lot. You're at the
   // front, by your own hand, so your arm comes from there.
   import { createEventDispatcher, onDestroy } from 'svelte';
@@ -8,7 +8,7 @@
   import { getPlayerHeadUrl } from '../avatarUtils';
   import { avatarFrame } from '../utils/avatarFrame';
   import { REACHED, REACH_EASING, dealFlights, isCalm, jump, newId, type Flight, type Point } from '../utils/characterMotion';
-  import { TRICKS_PER_ROUND, bidInTrouble, calculateTrickWinner } from '../utils/gameUtils';
+  import { SUIT_SYMBOL, TRICKS_PER_ROUND, bidInTrouble, calculateTrickWinner, isRedSuit } from '../utils/gameUtils';
   import { FIGURE, layoutTable, type TableLayout } from '../utils/tableLayout';
   import Bubble from './Bubble.svelte';
   import Card from './Card.svelte';
@@ -32,6 +32,8 @@
   export let done: (p: Player) => boolean = () => false;
   export let cheering: (p: Player) => boolean = () => false;
   export let sayings: Record<string, { emoji?: string; text: string }> = {};
+  /** Cards you've peeked at, by whose hand they're in. */
+  export let seen: Record<string, OwnedCard> = {};
   /** The largest the played cards may be. */
   export let cardMax = 96;
   export let textScale = 1;
@@ -65,7 +67,7 @@
   /** The cards, the head of whoever played each one, and a line saying what was led. */
   const rowHeight = (card: number) => card * RATIO + 10 + card * 0.24 + 34 * textScale;
 
-  /** The biggest cards that still leave the people a decent size. */
+  /** The cards come first: they give up a little size to make people easy to see, and more only if there'd be no room for them at all. */
   function arrange(w: number, h: number, people: number, label: number, labelWidth: number, panel: { width: number; height: number } | null, largest: number, n: number): { card: number; layout: TableLayout } {
     let card = Math.min(largest, (w - 14) / rowWidth(1, n));
     if (panel) return { card, layout: layoutTable({ width: w, height: h, people, label, labelWidth, centre: panel }) };
@@ -73,7 +75,8 @@
     for (; ; card *= 0.94) {
       const layout = layoutTable({ width: w, height: h, people, label, labelWidth, centre: { width: rowWidth(card, n), height: rowHeight(card) } });
       if (!best || layout.person > best.layout.person + 3) best = { card, layout };
-      if (layout.person >= Math.min(76, w / 5) || card < (best.layout.person < 44 ? 36 : 46)) return best;
+      const enough = card > largest * 0.84 ? 76 : 46;
+      if (layout.person >= Math.min(enough, w / 7.5) || card < 40) return best;
     }
   }
   // Only worked out again when something about the space changes, not with every card played.
@@ -205,7 +208,7 @@
   let dealtRound: number | null = null;
   $: if (plan && state.state === 'bidding' && dealtRound !== state.roundNumber) {
     dealtRound = state.roundNumber;
-    if (!calm && state.players.every((p) => typeof p.bid !== 'number')) later(deal, 150);
+    if (!calm && state.players.every((p) => typeof p.bid !== 'number' && !p.bidHidden)) later(deal, 150);
   }
   /** The person before the first bidder deals. */
   function deal() {
@@ -229,9 +232,12 @@
 
   function describe(p: Player): string {
     const name = displayName(p);
+    if (p.bidHidden) return `${name}: secret bid${state.state === 'bidding' ? '' : `, won ${p.tricksWon}`}`;
     if (typeof p.bid !== 'number') return `${name} hasn't bid yet`;
     return state.state === 'bidding' ? `${name} bid ${p.bid}` : `${name}: won ${p.tricksWon} of ${p.bid} bid`;
   }
+  /** Under their chin, unless that would cover the cards. */
+  const sayTop = (chin: number, cards: number) => (trick.length && !bidding ? Math.min(chin, cards - 46 * textScale) : chin);
   /** Bubbles stay on screen even for someone at the edge; the tail still points at them. */
   function bubbleShift(x: number, text: string): number {
     const half = (text.length * 8.5 + 44) * textScale * 0.5;
@@ -246,13 +252,12 @@
   {#if plan}
     {@const { layout, card } = plan}
     {@const { table, centre, spots } = layout}
-    <div class="table" style="left: {table.left}px; top: {table.top}px; width: {table.width}px; height: {table.height}px" aria-hidden="true"></div>
+    <div class="table" style="left: {table.left}px; top: {table.top}px; width: {table.width}px; height: {table.height}px; border-radius: {table.radius}px" aria-hidden="true"></div>
 
     {#each others as p, i (p.playerId)}
       {@const spot = spots[i]}
       <div
         class="person"
-        class:side={spot.side}
         class:active={activeId === p.playerId}
         class:just-won={justWonId === p.playerId}
         class:done={done(p)}
@@ -278,7 +283,11 @@
           <div class="stand">
             <Figure head={getPlayerHeadUrl(p, $avatarFrame)} order={i} cheering={cheering(p)} armOut={reaching.includes(p.playerId) ? armSide(spot.x) : null} />
           </div>
-          {#if cheering(p)}<span class="plus num">+1</span>{/if}
+          {#if cheering(p) && !state.run}<span class="plus num">+1</span>{/if}
+          {#if seen[p.playerId]}
+            {@const c = seen[p.playerId].card}
+            <span class="seen num" class:red={isRedSuit(c.suit)} role="img" aria-label="{displayName(p)} has the {c.value} of {c.suit}">{c.value}{SUIT_SYMBOL[c.suit]}</span>
+          {/if}
         </div>
       </div>
     {/each}
@@ -322,7 +331,7 @@
         {@const says = sayings[p.playerId]}
         {@const shift = bubbleShift(spots[i].x, says.text)}
         {#key says}
-          <div class="says" style="left: {spots[i].x + shift}px; top: {spots[i].y + labelHeight + layout.person * 0.98}px; --tail: {-shift}px"><Bubble emoji={says.emoji} text={says.text} /></div>
+          <div class="says" style="left: {spots[i].x + shift}px; top: {sayTop(spots[i].y + labelHeight + layout.person * 0.98, centre.top)}px; --tail: {-shift}px"><Bubble emoji={says.emoji} text={says.text} /></div>
         {/key}
       {/if}
     {/each}
@@ -351,7 +360,6 @@
     z-index: 20;
     border: solid #8a5a36;
     border-width: clamp(6px, 1.4vh, 12px);
-    border-radius: 999px;
     background: radial-gradient(closest-side, #1b7159, #17654f 75%, #135643);
     box-shadow:
       0 9px 0 #3f2a1c,
@@ -369,9 +377,6 @@
     z-index: 10;
     transition: transform 420ms var(--ease-out);
     pointer-events: none;
-  }
-  .person.side {
-    z-index: 25;
   }
   .hop {
     position: relative;
@@ -464,6 +469,25 @@
     text-shadow: 0 2px 8px rgba(3, 14, 24, 0.9);
     animation: rise 1300ms ease-out both;
   }
+  /* A card you've peeked at, by their ear: the bid panel covers anything lower. */
+  .seen {
+    position: absolute;
+    left: 88%;
+    bottom: calc(var(--w) * 0.85);
+    z-index: 2;
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    background: white;
+    box-shadow: 0 0 0 2px #ffd36b, 0 4px 10px rgba(3, 14, 24, 0.5);
+    color: #14202b;
+    font-size: 1.35rem;
+    line-height: 1.15;
+    white-space: nowrap;
+    transform: translateX(-50%) rotate(6deg);
+  }
+  .seen.red {
+    color: #cc1f36;
+  }
   @keyframes rise {
     from {
       transform: translate(-50%, 60%) scale(0.5);
@@ -541,11 +565,12 @@
   .note {
     transform: translate(-50%, -50%);
   }
+  /* Over the table, but under the cards on it. */
   .air {
     position: absolute;
     left: 0;
     top: 0;
-    z-index: 35;
+    z-index: 28;
     pointer-events: none;
   }
   .says {

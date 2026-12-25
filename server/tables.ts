@@ -60,6 +60,7 @@ export function moveSoloGameToPrivateTable(ctx: Ctx, room: GameState): GameState
   practice.gameSpeed = room.gameSpeed;
   practice.botDifficulty = room.botDifficulty;
   practice.ladder = room.ladder;
+  practice.run = room.run;
   practice.players = seated;
   room.players = room.players.filter((p) => !seated.includes(p));
   moveSocket(ctx, person, room.roomId, id);

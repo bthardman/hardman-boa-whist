@@ -2,6 +2,8 @@
 import type { GameState, Player } from '../shared/types.ts';
 import { displayName } from '../shared/players.ts';
 import type { Ctx, GameSocket } from './context.ts';
+import { HALF_BLIND_SEES } from '../shared/run.ts';
+import { barredBids } from './utils/biddingRules.ts';
 import { scheduleAbandonCheck, scheduleAbsentAutoplay, scheduleBotTurn } from './automation.ts';
 
 /**
@@ -9,21 +11,32 @@ import { scheduleAbandonCheck, scheduleAbsentAutoplay, scheduleBotTurn } from '.
  * placeholders (so card counts still work), and nothing server-only (socket ids, timestamps).
  */
 export function viewFor(ctx: Ctx, room: GameState, viewerId: string | undefined): GameState {
+  const { run } = room;
+  const secretBids = run?.boss === 'secret' && (room.state === 'bidding' || room.state === 'tricks');
+  const faceDown = (player: Player, i: number) => ({
+    card: { suit: 'hidden', value: '', id: `hidden-${player.playerId}-${i}` },
+    playerId: player.playerId
+  });
   const hide = (player: Player): Player => {
     const { socketId: _socketId, disconnectedAt: _disconnectedAt, ...rest } = player;
-    if (player.playerId === viewerId) return { ...rest };
+    if (player.playerId === viewerId) {
+      const halfBlind = run?.boss === 'halfblind' && room.state === 'bidding' && typeof player.bid !== 'number';
+      return halfBlind ? { ...rest, hand: player.hand.map((c, i) => (i < HALF_BLIND_SEES ? c : faceDown(player, i))) } : { ...rest };
+    }
     return {
       ...rest,
-      hand: player.hand.map((_, i) => ({
-        card: { suit: 'hidden', value: '', id: `hidden-${player.playerId}-${i}` },
-        playerId: player.playerId
-      }))
+      hand: player.hand.map((_, i) => faceDown(player, i)),
+      ...(secretBids && typeof player.bid === 'number' && { bid: undefined, bidHidden: true })
     };
   };
   return {
     ...room,
     players: room.players.map(hide),
     winner: room.winner ? hide(room.winner) : undefined,
+    // Only the next boss is announced.
+    ...(run && { run: { ...run, bosses: run.bosses.slice(0, 1) } }),
+    // Once play starts, the bid that would make 7 gives away what secret bids add up to.
+    ...(run && !(secretBids && room.state === 'tricks') && { barred: barredBids(room, room.players.findIndex((p) => p.playerId === viewerId)) }),
     viewerId,
     serverNow: Date.now()
   };

@@ -1,4 +1,5 @@
 // shared/types.ts
+import type { BarredBid, Run } from './run.ts';
 
 export const AvatarChoice = {
   ANGELA: 'angela',
@@ -34,6 +35,8 @@ export type Player = {
   socketId?: string;
   tricksWon: number;
   bid?: number;
+  /** Sent to devices instead of the bid, while it's secret (see The Run's bosses). */
+  bidHidden?: boolean;
   disconnected?: boolean;
   /** Server only: when this player lost connection (epoch ms). */
   disconnectedAt?: number;
@@ -87,6 +90,10 @@ export type GameState = {
   botDifficulty?: BotDifficulty;
   /** A practice game on the ladder: which level, and once it's over, the stars it earned (see shared/ladder.ts). */
   ladder?: { level: number; stars?: number };
+  /** A practice game that goes on until your lives run out (see shared/run.ts). */
+  run?: Run;
+  /** Sent to the player in a run: the bids they can't make, and why. */
+  barred?: BarredBid[];
   /** Tricks completed this round, in order (public: everyone saw them played). */
   completedTricks?: { winnerId: string; cards: OwnedCard[] }[];
   gameId?: number; // bumped on every new game/reset so stale server timers can be ignored

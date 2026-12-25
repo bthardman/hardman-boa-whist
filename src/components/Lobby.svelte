@@ -317,7 +317,7 @@
 
   {#if countdown}
     <div class="countdown" role="dialog" aria-modal="true" aria-labelledby="countdown-title">
-      <p class="countdown-label" id="countdown-title">{$gameState?.ladder ? `Level ${$gameState.ladder.level}` : 'Dealing in'}</p>
+      <p class="countdown-label" id="countdown-title">{$gameState?.run ? 'The Run' : $gameState?.ladder ? `Level ${$gameState.ladder.level}` : 'Dealing in'}</p>
       {#key countdownLeft}
         <div class="countdown-number num" aria-live="assertive">{countdownLeft}</div>
       {/key}

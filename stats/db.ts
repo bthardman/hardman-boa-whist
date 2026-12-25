@@ -15,6 +15,7 @@ import {
   type TableSettings
 } from '../shared/stats.ts';
 import { addStars } from '../shared/ladder.ts';
+import type { RunRecord } from '../shared/run.ts';
 
 /** The parts of Cloudflare's D1 API this module uses. */
 export interface D1Statement {
@@ -54,6 +55,15 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS game_players_by_key ON game_players (player_key)`,
   `CREATE INDEX IF NOT EXISTS games_by_end ON games (ended_at)`,
+  `CREATE TABLE IF NOT EXISTS runs (
+    id TEXT PRIMARY KEY,
+    ended_at INTEGER NOT NULL,
+    player_key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    hands INTEGER NOT NULL,
+    bosses INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS table_settings (
     id TEXT PRIMARY KEY,
     winning_score INTEGER NOT NULL,
@@ -143,6 +153,19 @@ export async function saveDeviceGame(db: D1Like, game: GameRecord): Promise<'sav
     db.prepare(`DELETE FROM games WHERE id = ?`).bind(game.id),
     ...insertStatements(db, game)
   ]);
+  return 'saved';
+}
+
+/** Stores a finished run. One it already has is left alone. */
+export async function saveRun(db: D1Like, run: RunRecord): Promise<'saved' | 'full'> {
+  await ensureSchema(db);
+  const since = Date.now() - 30 * 24 * 3600_000;
+  const count = await db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE ended_at > ? AND id <> ?`).bind(since, run.id).all<{ n: number }>();
+  if (Number(count.results[0]?.n) >= MAX_GAMES_A_MONTH.practice) return 'full';
+  await db
+    .prepare(`INSERT OR IGNORE INTO runs (id, ended_at, player_key, kind, name, hands, bosses) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .bind(run.id, run.endedAt, run.player.key, run.player.kind, run.player.name, run.hands, run.bosses)
+    .run();
   return 'saved';
 }
 
@@ -282,6 +305,16 @@ export async function readStats(db: D1Like, recentLimit = 20): Promise<StatsResp
     const won: number[] = [];
     won[Number(level) - 1] = Number(stars);
     person.ladder = addStars(person.ladder ?? [], won);
+  }
+
+  // The Run: someone may have played nothing else.
+  const runs = await db
+    .prepare(`SELECT player_key, MAX(name) AS name, MAX(hands) AS best, COUNT(*) AS runs FROM runs WHERE kind = 'family' GROUP BY player_key`)
+    .all<{ player_key: string; name: string; best: number; runs: number }>();
+  for (const { player_key, name, best, runs: played } of runs.results) {
+    const person = people.get(player_key) ?? { key: player_key, name, family: null, practice: null, local: null };
+    person.runs = { best: Number(best), runs: Number(played) };
+    people.set(player_key, person);
   }
 
   return {

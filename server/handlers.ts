@@ -18,6 +18,8 @@ import {
 } from './tables.ts';
 import { broadcastState, nameOf, notifyRoom, sendState } from './view.ts';
 import { saveTableSettingsSoon } from './settings.ts';
+import { isCharm } from '../shared/run.ts';
+import { chooseCharm, reportRun, useCharm } from './run.ts';
 
 /** Sent with most events: which table the device thinks it's at. */
 type RoomPayload = { roomId?: unknown };
@@ -351,8 +353,26 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
   // Skip the round summary early (the server also advances automatically).
   on<RoomPayload>('next_round', ({ roomId }) => {
     const seat = currentSeat(roomId);
-    if (!seat || seat.room.state !== 'round_end') return;
+    if (!seat || seat.room.state !== 'round_end' || seat.room.run?.offer) return;
     startNextRound(ctx, seat.room, false);
+    broadcastState(ctx, seat.room);
+  });
+
+  // --- The Run: charms ---
+  on<RoomPayload & { charm: unknown; cardId: unknown; bid: unknown }>('use_charm', ({ roomId, charm, cardId, bid }) => {
+    const seat = currentSeat(roomId);
+    if (!seat?.room.run || !isCharm(charm)) return;
+    const error = useCharm(seat.room, seat.index, charm, { cardId, bid });
+    if (error) socket.emit('notice', { message: error });
+    broadcastState(ctx, seat.room);
+  });
+
+  on<RoomPayload & { charm: unknown; drop: unknown }>('pick_charm', ({ roomId, charm, drop }) => {
+    const seat = currentSeat(roomId);
+    if (!seat?.room.run || (charm !== null && !isCharm(charm))) return;
+    const error = chooseCharm(seat.room, charm, drop);
+    if (error) socket.emit('notice', { message: error });
+    else startNextRound(ctx, seat.room, false);
     broadcastState(ctx, seat.room);
   });
 
@@ -360,6 +380,7 @@ export function registerSocketHandlers(ctx: Ctx, rawSocket: Socket): void {
     const seat = currentSeat(roomId);
     if (!seat) return;
     if (seat.room.isPractice) {
+      if (seat.room.state !== 'winner') reportRun(ctx, seat.room); // given up: it still counts
       returnToFamilyTable(ctx, seat.room);
       return;
     }

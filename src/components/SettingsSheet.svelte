@@ -147,9 +147,9 @@
       <div class="danger">
         <button type="button" class="btn btn-danger btn-block" on:click={runDangerAction}>
           {#if confirmingDanger}
-            {$page === 'offline' ? 'Tap again to end the game' : 'Tap again to end the game for everyone'}
+            {$gameState?.run ? 'Tap again to end your run' : $page === 'offline' ? 'Tap again to end the game' : 'Tap again to end the game for everyone'}
           {:else}
-            End game
+            {$gameState?.run ? 'End run' : 'End game'}
           {/if}
         </button>
       </div>

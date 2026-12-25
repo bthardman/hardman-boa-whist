@@ -8,13 +8,15 @@ import type { SeatTally } from '../../server/stats.ts';
 /** This device's id at the offline table: there's only ever one person. */
 export const ME = 'offline';
 
-/** What someone picks before playing alone. `level`: it's a game on the ladder, which decides the rest. */
-export type SoloSetup = { computers: number; difficulty: BotDifficulty; winningScore: number; gameSpeed: GameSpeed; level?: number };
+/** What someone picks before playing alone. `level`: it's a game on the ladder, which decides the rest. `run`: it's The Run. */
+export type SoloSetup = { computers: number; difficulty: BotDifficulty; winningScore: number; gameSpeed: GameSpeed; level?: number; run?: boolean };
 
 export function setupForLevel(level: number, gameSpeed: GameSpeed): SoloSetup {
   const { computers, winningScore } = LEVELS[level - 1];
   return { computers: computers.length, difficulty: difficultyOf(LEVELS[level - 1]), winningScore, gameSpeed, level };
 }
+
+export const setupForRun = (gameSpeed: GameSpeed): SoloSetup => ({ computers: 3, difficulty: 'medium', winningScore: 5, gameSpeed, run: true });
 
 /** Everything needed to carry on later: the tables, the cards played this round and the stats so far. */
 export type SavedOffline = {
@@ -34,10 +36,11 @@ export function hasGame(saved: SavedOffline | null | undefined): boolean {
   return !!saved?.rooms.some((r) => r.isPractice && r.state !== 'lobby');
 }
 
-/** Is there a game part-way through? */
-export function hasGameInProgress(saved: SavedOffline | null | undefined): boolean {
-  return !!saved?.rooms.some((r) => r.isPractice && r.state !== 'winner' && r.state !== 'lobby');
+/** The game that's part-way through, if there is one. */
+export function gameInProgress(saved: SavedOffline | null | undefined): GameState | undefined {
+  return saved?.rooms.find((r) => r.isPractice && r.state !== 'winner' && r.state !== 'lobby');
 }
+export const hasGameInProgress = (saved: SavedOffline | null | undefined): boolean => !!gameInProgress(saved);
 
 /** Reads a saved game, or null if there isn't a usable one. */
 export function parseSaved(json: string | null): SavedOffline | null {

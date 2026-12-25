@@ -1,8 +1,8 @@
 // How the computer players think, from Easy to Hard and the ladder's steps in between. They all see exactly the same thing
 // (their own hand plus what's been played in public); only the thinking differs.
 import type { BotSkill, Card } from '../../shared/types.ts';
-import type { BotView } from './botView.ts';
-import { allowedBid, decideBid, decidePlay, handWorth, type SearchOptions } from './decide.ts';
+import { targetsOf, type BotView } from './botView.ts';
+import { allowedBid, decideBid, decidePlay, handWorth, type Forbidden, type SearchOptions } from './decide.ts';
 import { heuristicPolicy, sharpPolicy } from './heuristic.ts';
 import { legalCards, type Policy, type Rng } from './simulate.ts';
 
@@ -10,7 +10,7 @@ export { allowedBid } from './decide.ts';
 
 export type Strategy = {
   name: string;
-  bid: (view: BotView, forbidden: number | null, rng: Rng) => number;
+  bid: (view: BotView, forbidden: Forbidden, rng: Rng) => number;
   play: (view: BotView, rng: Rng) => Card;
 };
 
@@ -18,7 +18,7 @@ export type Strategy = {
 function policyCard(view: BotView, policy: Policy): Card {
   const hands: Card[][] = Array.from({ length: view.numPlayers }, () => []);
   hands[view.seat] = view.hand;
-  const targets = view.bids.map((b) => b ?? 0);
+  const targets = targetsOf(view);
   return policy({ hands, tricksWon: view.tricksWon, targets, trick: view.trick, next: view.seat }, view.seat);
 }
 

@@ -3,16 +3,18 @@ import { AvatarChoice, type GameState } from '../../shared/types';
 import { parseDeviceGame, type GameRecord } from '../../shared/stats';
 import { legalFor } from './testPlayer';
 import { createOfflineEngine, type OfflineEngine } from './engine';
-import { hasGameInProgress, offlineRoomId, parseSaved, setupForLevel, type SoloSetup } from './saved';
+import { hasGameInProgress, offlineRoomId, parseSaved, setupForLevel, setupForRun, type SoloSetup } from './saved';
+import { CHARMS, type CharmId, type RunRecord } from '../../shared/run';
 import { LEVELS } from '../../shared/ladder';
 
-const FAST = { startCountdownMs: 5, botThinkMs: 0, trickPauseMs: 0, roundSummaryMs: 0 };
+const FAST = { startCountdownMs: 5, botThinkMs: 0, bossIntroMs: 0, trickPauseMs: 0, roundSummaryMs: 0 };
 
 /** A device playing offline: keeps the latest table it was shown, and plays its own turns. */
 class Device {
   state?: GameState;
   saved: string | null = null;
   finished: GameRecord[] = [];
+  runs: RunRecord[] = [];
   errors: string[] = [];
   roomId = '';
   engine!: OfflineEngine;
@@ -43,7 +45,7 @@ class Device {
         if (life !== this.life) return;
         this.saved = json;
       },
-      finished: (game) => life === this.life && this.finished.push(game)
+      finished: (game) => life === this.life && (game.kind === 'run' ? this.runs.push(game) : this.finished.push(game))
     });
     this.join();
   }
@@ -201,6 +203,73 @@ describe('offline play', () => {
     d.send('rematch_game');
     await d.until('another go', () => d.state?.state === 'bidding');
     expect(d.state?.ladder).toEqual({ level: 5 });
+    d.kill();
+  });
+
+  it('plays a run to the end, however often the app is closed, picking and using charms on the way', async () => {
+    const stages = new Set<string>();
+    const used = new Set<string>();
+    let restarts = 0;
+    for (let go = 0; go < 6; go++) {
+      const d = new Device(FAST, setupForRun('normal'));
+      d.send('select_avatar', { avatarChoice: AvatarChoice.BRAD });
+      d.send('start_game');
+      await d.until('the first deal', () => d.state?.state === 'bidding');
+      let seen = '';
+      const table = ({ serverNow: _now, roundEndsAt: _ends, ...s }: GameState) => ({ ...s, players: s.players.map(({ disconnected: _d, ...p }) => p) });
+      await d.until('the end of the run', () => {
+        const s = d.state!;
+        if (s.state === 'winner') return true;
+        if (s.run!.offer) {
+          const full = s.run!.charms.length === 2;
+          d.send('next_round'); // not until something's been picked
+          expect(d.state!.state).toBe('round_end');
+          stages.add(full ? 'swapping a charm' : 'picking a charm');
+        }
+        const now = JSON.stringify(table(s));
+        if (now !== seen) {
+          seen = now;
+          stages.add(s.run!.boss ? `boss ${s.state}` : s.state);
+          d.kill();
+          expect(hasGameInProgress(parseSaved(d.saved))).toBe(true);
+          d.open();
+          restarts++;
+          expect(table(d.state!)).toEqual(table(s));
+        }
+        if (s.run!.offer) d.send('pick_charm', { charm: s.run!.offer[0], drop: s.run!.charms[0]?.id });
+        // Use whatever can be used.
+        for (const c of d.state!.run!.charms) {
+          if (c.used || !('play' in CHARMS[c.id])) continue;
+          const id: CharmId = c.id;
+          const mine = d.me!;
+          d.send('use_charm', { charm: id, cardId: mine.hand.find((x) => x.card.suit !== 'hidden')?.card.id, bid: (mine.bid ?? 0) + (d.state!.barred?.some((b) => b.bid === (mine.bid ?? 0) + 1) ? -1 : 1) });
+          if (d.state!.run!.charms.find((x) => x.id === id)?.used) used.add(id);
+        }
+        return false;
+      });
+      expect(d.errors).toEqual([]);
+      expect(d.finished).toEqual([]); // not an ordinary practice game
+      expect(d.runs).toHaveLength(1);
+      expect(d.runs[0]).toMatchObject({ kind: 'run', hands: d.state!.roundNumber, player: { key: 'brad', kind: 'family', name: 'Brad' } });
+      expect(d.state!.run!.lives).toBe(0);
+      expect(hasGameInProgress(parseSaved(d.saved))).toBe(false);
+      d.send('rematch_game');
+      expect(d.state).toMatchObject({ state: 'bidding', roundNumber: 1, run: { lives: 3, charms: [] } });
+      expect(d.state!.players).toHaveLength(4);
+      d.kill();
+    }
+    expect(restarts).toBeGreaterThan(100);
+    expect([...stages]).toEqual(expect.arrayContaining(['bidding', 'tricks', 'round_end', 'picking a charm']));
+    expect(used.size).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('counts a run given up part-way, by the hands finished', async () => {
+    const d = new Device(FAST, setupForRun('normal'));
+    d.send('select_avatar', { avatarChoice: AvatarChoice.BRAD });
+    d.send('start_game');
+    await d.until('hand 2', () => d.state?.state === 'bidding' && d.state.roundNumber === 2);
+    d.send('cancel_game');
+    expect(d.runs.map((r) => r.hands)).toEqual([1]);
     d.kill();
   });
 

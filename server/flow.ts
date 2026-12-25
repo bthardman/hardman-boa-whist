@@ -10,6 +10,8 @@ import { calculateRoundScores, checkGameEnd, checkRoundEnd, findGameWinner, upda
 import { isValidBid } from './utils/biddingRules.ts';
 import { broadcastState, notifyRoom } from './view.ts';
 import { moveSoloGameToPrivateTable } from './tables.ts';
+import { newRun } from '../shared/run.ts';
+import { dropExtra, finishRunHand, nextToBid, personSeat, prepareHand, reportRun, runTrickWon } from './run.ts';
 import { emptyTally, reportFinishedGame, tallyRound, tallyTrick } from './stats.ts';
 
 /** A game is under way (cards dealt and not yet won). */
@@ -47,12 +49,15 @@ export function startNextRound(ctx: Ctx, room: GameState, isInitialStart = false
   room.roundNumber++;
   ctx.roundLogs.set(room.roomId, []);
   room.completedTricks = [];
+  prepareHand(room);
   dealCards(createDeck(), room.players, 7);
 
   // Rotate the first player clockwise after each completed round (not before the very first round).
   if (!isInitialStart) {
     room.firstPlayer = (room.firstPlayer + 1) % room.players.length;
   }
+
+  if (room.run?.boss === 'firstword') room.firstPlayer = personSeat(room);
 
   room.currentTrick = [];
   room.roundEndsAt = undefined;
@@ -61,6 +66,14 @@ export function startNextRound(ctx: Ctx, room: GameState, isInitialStart = false
 }
 
 function finishRoundAndAdvanceOrEnd(ctx: Ctx, room: GameState): void {
+  if (room.run) {
+    const alive = finishRunHand(room);
+    GameStateMachine.transition(room, alive ? 'round_end' : 'winner');
+    if (alive) scheduleNextRound(ctx, room);
+    else reportRun(ctx, room);
+    broadcastState(ctx, room);
+    return;
+  }
   tallyRound(ctx, room);
   updateTotalScores(room, calculateRoundScores(room));
 
@@ -82,6 +95,7 @@ function finishRoundAndAdvanceOrEnd(ctx: Ctx, room: GameState): void {
 
 /** Deals the next round after showing the round scores for a while. */
 function scheduleNextRound(ctx: Ctx, room: GameState): void {
+  if (room.run?.offer) return; // picking a charm: no hurry, and picking deals the next hand
   room.roundEndsAt = Date.now() + scaleRoomMs(room, ctx.timings.roundSummaryMs);
   const roundToAdvance = room.roundNumber;
   afterDelay(ctx, room, ctx.timings.roundSummaryMs, (latest) => {
@@ -106,6 +120,8 @@ export function resetGame(ctx: Ctx, room: GameState): void {
   room.absentTurnDeadline = undefined;
   room.scoreboard = {};
   if (room.ladder) room.ladder = { level: room.ladder.level };
+  dropExtra(room);
+  if (room.run) room.run = newRun();
   ctx.roundLogs.delete(room.roomId);
   ctx.tallies.delete(room.roomId);
   room.players.forEach((p) => {
@@ -213,15 +229,7 @@ export function applyBid(ctx: Ctx, room: GameState, playerIndex: number, bid: nu
 
   player.bid = bid;
 
-  // Next player (clockwise) who hasn't bid yet.
-  let nextIdx = -1;
-  for (let i = 1; i <= room.players.length; i++) {
-    const checkIdx = (playerIndex + i) % room.players.length;
-    if (typeof room.players[checkIdx].bid !== 'number') {
-      nextIdx = checkIdx;
-      break;
-    }
-  }
+  const nextIdx = nextToBid(room, playerIndex); // clockwise
   if (nextIdx === -1) {
     GameStateMachine.transition(room, 'tricks');
     room.currentPlayer = room.firstPlayer;
@@ -258,6 +266,7 @@ export function applyPlay(ctx: Ctx, room: GameState, playerIndex: number, cardId
   const winnerIndex = calculateTrickWinner(room.currentTrick, room.players);
   if (winnerIndex !== -1) {
     tallyTrick(ctx, room, room.currentTrick, winnerIndex);
+    runTrickWon(room, room.currentTrick, winnerIndex);
     (room.completedTricks ??= []).push({ winnerId: room.players[winnerIndex].playerId, cards: room.currentTrick.slice() });
     room.players[winnerIndex].tricksWon++;
     room.currentPlayer = winnerIndex;

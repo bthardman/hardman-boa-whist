@@ -134,7 +134,7 @@ Tap **Stats** in the lobby, or **See everyone's stats** after a game.
 - **Family:** each family member's wins, games and win rate, the bid they make most often ("Usually bids 1"), and any **badges** they've earned. Tap someone to see what their badges mean. Every finished online game counts.
 - **Rivals:** head-to-head records: for each pair of family members, who finished higher in the games they both played.
 - Family and Rivals each switch between **Online** and **In person** (games scored on the [scoresheet](#scoresheet-for-real-cards)).
-- **Practice:** games played alone against computer players, kept completely separate so practice never changes anyone's family record. It has its own wins, badges and list of latest games, and shows how far everyone has climbed [the ladder](#the-ladder).
+- **Practice:** games played alone against computer players, kept completely separate so practice never changes anyone's family record. It has its own wins, badges and list of latest games, and shows how far everyone has climbed [the ladder](#the-ladder) and everyone's longest [run](#the-run).
 - **Recent:** the last 20 finished games with other people: when, who won, and everyone's final score. Guests appear here by name, but don't get stats of their own.
 
 **Badges** only show the habits someone actually has:
@@ -161,7 +161,7 @@ In the lobby, a seat is released if its player has been gone for 30 seconds. If 
 
 ## Practice
 
-On your own at the table? Press **Play** and pick up where you left off on the **ladder**, or set up a **Custom game**: how many computers (1–6), how good they are and the points to win. If other people are at the table but you'd rather practice, tap **Practice instead**.
+On your own at the table? Press **Play** and pick up where you left off on the **ladder**, see how long you can last in **The Run**, or set up a **Custom game**: how many computers (1–6), how good they are and the points to win. If other people are at the table but you'd rather practice, tap **Practice instead**.
 
 ### The ladder
 
@@ -176,6 +176,42 @@ Each level has three stars, and you need to win to get any of them:
 3. **Win and do the challenge**, such as making a bid of 0, getting a slider, or making a bid of 3 or more.
 
 You don't have to get them all in the same game: a star is yours once you've earned it. A crown marks a Hard computer sitting with easier ones. Your level and stars show in the **Practice** stats, and follow you to your other devices.
+
+### The Run
+
+<p>
+  <img src="docs/screenshots/run-bidding.png" alt="Bidding in The Run, with two charms by your cards" width="200" />
+  <img src="docs/screenshots/run-charms.png" alt="Picking a charm after beating a boss" width="200" />
+</p>
+
+How many hands can you last against three computers? You have **three lives**, and lose one each time you miss your bid. There's no finish line: the run goes on until your lives are gone, and your score is the number of hands you lasted. The computers' scores don't matter, but they get better every five hands.
+
+**Charms** bend the rules. You pick your first after hand 2 and another after each boss, and can hold two. Each works once, then comes back after the next boss hand.
+
+| Charm | What it does |
+| --- | --- |
+| Second Wind | Swap one card for a new one before you bid |
+| Peek | See one card from each computer's hand before you bid |
+| Last Word | Let everyone else bid first, then you bid last |
+| Second Thoughts | Change your bid by one after the first trick |
+| Wiggle Room | Being one trick out still counts (works by itself) |
+| Boss Shield | Missing a boss hand doesn't cost a life (works by itself) |
+| Slider | Win a trick with a 7 or lower and your other charm is ready again (works by itself) |
+
+**Every fifth hand is a boss hand** with a twist. Make your bid to get a life back, up to three. You're told which boss is next, and see all six before any comes round again.
+
+| Boss | The twist |
+| --- | --- |
+| No Zeros | Nobody can bid 0 |
+| Half Blind | You only see four of your seven cards until you bid |
+| First Word | You have to bid first |
+| Secret Bids | The computers' bids stay hidden until the hand is over |
+| No Repeats | You can't bid the same as you did last hand |
+| Full House | One more computer joins for that hand |
+
+Hearts are always trumps, and the bids still can't add up to 7. Ending a run early, or starting another game instead of carrying on, still counts the hands you finished.
+
+### Playing with no signal
 
 Practice games run on your own device, so they **need no signal**: they work on the Underground.
 
@@ -283,13 +319,15 @@ This runs the rule tests (bidding, tricks, scoring), the server tests (a real se
 | `server/bot/` | Computer players: what each one may see, the strategies from Beginner to Hard, and the Monte Carlo search |
 | `shared/types.ts` | Types shared by the client and server |
 | `shared/stats.ts` | The finished-game record and the stats the app shows |
-| `functions/api/` | The stats and profiles API, run by Cloudflare Pages: `/api/profiles` (needs the family passcode), `GET /api/pictures/<id>`, `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet and offline play), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
+| `functions/api/` | The stats and profiles API, run by Cloudflare Pages: `/api/profiles` (needs the family passcode), `GET /api/pictures/<id>`, `POST /api/games` (from the game server), `POST /api/local-games` (from the scoresheet, offline play and The Run), `GET /api/stats`, and `/api/settings` (the family table's saved settings) |
 | `stats/` | Stats and profile storage (Cloudflare D1 / SQLite), plus a local version for tests and `npm run stats-server` |
 | `src/` | Svelte front end (lobby, game board, bidding, scoreboard, settings, stats, scoresheet) |
 | `src/components/CharacterTable.svelte` | Everyone's character round the card table: the lobby's waiting area (`Plaza.svelte`) and the scoresheet's animated table (`ScoringTable.svelte`) |
-| `src/components/GameTable.svelte`, `src/utils/tableLayout.ts` | The table in a game: everyone's character standing round it, dealing, putting down cards and picking up tricks, and where they all fit on any screen |
+| `src/components/GameTable.svelte`, `src/utils/tableLayout.ts` | The table in a game: everyone's character standing behind it, dealing, putting down cards and picking up tricks, and where they all fit on any screen |
 | `src/utils/me.ts`, `src/utils/profiles.ts` | Who this device belongs to, and everyone's names and photos |
 | `shared/ladder.ts` | The practice ladder: every level, its stars and challenges |
+| `shared/run.ts`, `server/run.ts` | The Run: its rules (lives, charms, bosses), and how they're applied at a table |
+| `src/components/run/` | The Run's screens |
 | `src/offline/` | Practice games: runs the code in `server/` on the device itself, in a background worker, and saves the game |
 | `src/socket.ts` | The app's connection: the game server, or the offline game |
 | `pwa/` | The service worker that keeps a copy of the app on the device, and the build step that lists its files |

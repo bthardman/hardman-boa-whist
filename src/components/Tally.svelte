@@ -26,7 +26,11 @@
   $: showPips = pips.length > 0 && pips.length <= (compact ? 2 : 5);
 </script>
 
-{#if typeof player.bid !== 'number'}
+{#if player.bidHidden}
+  <button type="button" class="tally" disabled={!showTricks} aria-label="{displayName(player)}: secret bid{showTricks ? `, won ${won}. Show tricks won` : ''}" on:click={() => dispatch('open')}>
+    <span class="count num">{#if showTricks}{#if !compact}<span class="of">Won</span> {/if}{won}<span class="of">{compact ? '/' : ' of '}</span>?{:else}<span class="of">Bid</span> ?{/if}</span>
+  </button>
+{:else if typeof player.bid !== 'number'}
   {#if thinking}
     <div class="thinking" aria-hidden="true"><i></i><i></i><i></i></div>
   {:else if waiting}

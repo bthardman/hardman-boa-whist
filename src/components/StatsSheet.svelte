@@ -73,6 +73,9 @@
     .filter((r) => r.kind === where)
     .sort((x, y) => y.aWins + y.bWins + y.ties - (x.aWins + x.bWins + x.ties) || personName(x.a).localeCompare(personName(y.a)));
 
+  /** The Run: the longest first. */
+  $: runners = (data?.people ?? []).flatMap((p) => (p.runs ? [{ key: p.key, ...p.runs }] : [])).sort((a, b) => b.best - a.best || a.runs - b.runs);
+
   function close() {
     dispatch('close');
   }
@@ -139,11 +142,25 @@
           {/each}
         </ol>
       {/if}
-    {:else if !rows.length}
+    {:else if !rows.length && !(tab === 'practice' && runners.length)}
       <p class="note">
         {tab === 'practice' ? 'No practice games yet. Press Play when you’re on your own at the table.' : where === 'local' ? 'No in-person games yet. Playing with real cards? Keep score on the Scoresheet and finished games show up here.' : 'No online family games yet. Finish a game and it shows up here.'}
       </p>
     {:else}
+      {#if tab === 'practice' && runners.length}
+        <h4 class="first">The Run: longest</h4>
+        <ol class="runners">
+          {#each runners as r (r.key)}
+            <li>
+              <img src={personPicture(r.key)} alt="" />
+              <strong>{personName(r.key)}</strong>
+              <span class="sub">{r.runs} {r.runs === 1 ? 'run' : 'runs'}</span>
+              <span class="hands"><span class="num">{r.best}</span> {r.best === 1 ? 'hand' : 'hands'}</span>
+            </li>
+          {/each}
+        </ol>
+        {#if rows.length}<h4>Games</h4>{/if}
+      {/if}
       <ol class="people">
         {#each rows as { key, s }, i (key)}
           {@const badges = badgesFor(s)}
@@ -199,6 +216,35 @@
     font-family: var(--font-display);
     font-weight: 800;
     font-size: 1.25rem;
+    line-height: 1;
+  }
+  h4.first {
+    margin-top: 0;
+  }
+  .runners {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .runners li {
+    display: grid;
+    grid-template-columns: 34px 1fr auto auto;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.35rem 0.9rem 0.35rem 0.6rem;
+    border-radius: 12px;
+    background: white;
+  }
+  .runners img {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .hands .num {
+    font-size: 1.5rem;
     line-height: 1;
   }
   .stats {

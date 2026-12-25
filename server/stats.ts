@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { GameState, OwnedCard } from '../shared/types.ts';
 import { BID_SLOTS, highBidFrom, type GameRecord, type GameRecordPlayer, type RecordPlayerKind } from '../shared/stats.ts';
 import { cardValue } from './utils/cardUtils.ts';
-import { displayName, profileKey } from '../shared/players.ts';
+import { displayName, statsKeyOfPlayer } from '../shared/players.ts';
 import { starsFor } from '../shared/ladder.ts';
 import type { Ctx } from './context.ts';
 
@@ -91,7 +91,7 @@ export function buildGameRecord(ctx: Ctx, room: GameState): GameRecord {
   const scores = room.players.map((_, seat) => room.scoreboard[seat] ?? 0);
   const players: GameRecordPlayer[] = room.players.map((p, seat) => {
     const kind: RecordPlayerKind = p.isBot ? 'bot' : p.guestName ? 'guest' : 'family';
-    const key = kind === 'bot' ? `bot:${p.botName}` : kind === 'guest' ? `guest:${p.guestName!.toLowerCase()}` : p.profile ? profileKey(p.profile.id) : p.selectedAvatar;
+    const key = statsKeyOfPlayer(p);
     const score = scores[seat];
     const { bestMade: _bestMade, ...tally } = tallies[seat] ?? emptyTally();
     return {

@@ -241,6 +241,17 @@ describe.skipIf(!sqlite)('stats API', () => {
     expect(stats.recentPractice.map((g) => g.level).sort()).toEqual([1, 1, 2, 3]);
   });
 
+  it("keeps each person's best run and how many they've had", async () => {
+    const env = { DB: sqlite!.sqliteD1() };
+    const send = async (body: unknown) => (await onLocalGame({ request: new Request('https://x.test/', { method: 'POST', body: JSON.stringify(body) }), env })).status;
+    const run = (id: string, key: string, hands: number, over = {}) => ({ kind: 'run', id, endedAt: Date.now(), player: { key, kind: key.startsWith('guest:') ? 'guest' : 'family', name: 'Someone' }, hands, bosses: 0, ...over });
+    for (const r of [run('a', 'brad', 4), run('b', 'brad', 12, { bosses: 2 }), run('b', 'brad', 99), run('c', 'brad', 7), run('d', 'guest:sam', 30)]) expect(await send(r)).toBe(201);
+    for (const bad of [run('e', 'nobody', 4), run('e', 'bot:Player 2', 4), run('e', 'brad', 0), run('e', 'brad', 4, { bosses: 1 }), run('e', 'brad', 4, { endedAt: 5 })]) expect(await send(bad)).toBe(400);
+    const stats = await readStats(env.DB);
+    expect(stats.people).toEqual([{ key: 'brad', name: 'Someone', family: null, practice: null, local: null, runs: { best: 12, runs: 3 } }]);
+    expect(stats.recentPractice).toEqual([]); // kept apart from practice games
+  });
+
   it('takes practice games played offline, but never changes one it already has', async () => {
     const env = { DB: sqlite!.sqliteD1(), STATS_SECRET: 'shh-its-a-secret' };
     const send = (body: unknown) =>
